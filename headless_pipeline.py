@@ -23,6 +23,7 @@ from lyric_aligner import align_plain_lyrics, align_synced_lyrics, transcribe_ly
 from lyric_renderer import render_lyric_clip
 from lyrics_fetcher import (
     LyricLine,
+    LyricWord,
     estimate_lyrics_offset,
     fetch_lyrics_any,
     find_lyric_highlights,
@@ -83,6 +84,132 @@ def _write_rich_caption(title: str, artist: str, clips_info: list[dict], out_dir
     return cap_path
 
 
+def _clone_lines(lines: list[LyricLine]) -> list[LyricLine]:
+    return [
+        LyricLine(
+            start=ln.start,
+            end=ln.end,
+            text=ln.text,
+            words=[LyricWord(start=w.start, end=w.end, text=w.text) for w in ln.words],
+            has_word_ts=ln.has_word_ts,
+        )
+        for ln in lines
+    ]
+
+
+def _resolve_and_align_lyrics(
+    assets: TrackAssets,
+    ai_align_enabled: bool,
+    custom_lrc: str = "",
+    manual_offset: float = 0.0,
+    progress_cb: Optional[Callable[[float, str], None]] = None,
+) -> tuple[list[LyricLine], str, str, str, float]:
+    """
+    Pipeline lấy & căn khớp lời dùng chung 100% giữa Chạy Tự Động và Chọn Đoạn Thủ Công.
+    Trả về (lines, raw_lrc, lrc_src, sync_note, auto_offset_sec).
+    """
+    if progress_cb:
+        progress_cb(36, f"Đang tìm lời bài hát: {assets.title}...")
+
+    raw_lrc = ""
+    matched_dur = 0.0
+    plain_lyrics = ""
+    sync_note = ""
+    auto_offset = 0.0
+
+    def _ai_msg(m: str):
+        if progress_cb:
+            progress_cb(68, m)
+
+    if custom_lrc.strip():
+        lines = parse_lrc(custom_lrc, total_duration=assets.duration_sec)
+        raw_lrc = custom_lrc.strip()
+        lrc_src = "manual"
+    else:
+        lines, raw_lrc, lrc_src, matched_dur, plain_lyrics = fetch_lyrics_any(
+            assets.title, assets.artist, assets.duration_sec
+        )
+
+    # Căn khớp từng chữ bằng AI (faster-whisper + Piecewise Chunk RANSAC + Monotonic DP)
+    if lines and ai_align_enabled and lrc_src != "manual":
+        try:
+            aligned_lines, info = align_synced_lyrics(
+                lines,
+                assets.audio_path,
+                assets.duration_sec,
+                matched_dur,
+                progress_cb=_ai_msg,
+            )
+            auto_offset = float(info.get("global_offset", 0.0) or 0.0)
+            match_ratio = float(info.get("matched_word_ratio", 1.0))
+            if (
+                info.get("mode") in ("ai_synced", "ai_offset_only")
+                and match_ratio < 0.22
+                and lrc_src in ("lrclib", "syncedlyrics")
+            ):
+                # Lời tải về không khớp nội dung bài đang hát -> thử plainLyrics cùng tên bài
+                _, _, p_src, _, p_text = fetch_lyrics_any(assets.title, assets.artist, assets.duration_sec)
+                if p_text and p_src.endswith("_plain"):
+                    plain_lyrics = p_text
+                    lrc_src = p_src
+                    lines = []
+                else:
+                    lines = aligned_lines
+                    sync_note = info.get("note") or ""
+            else:
+                lines = aligned_lines
+                sync_note = info.get("note") or ""
+        except Exception:
+            est_offset = estimate_lyrics_offset(lines, assets.audio_path, assets.duration_sec, matched_dur)
+            if abs(est_offset) >= 0.5:
+                lines = shift_lyrics(lines, est_offset)
+                auto_offset = est_offset
+                sync_note = f"Căn lệch dự phòng ({est_offset:+.1f}s)"
+    elif not lines and plain_lyrics and ai_align_enabled:
+        try:
+            lines, info = align_plain_lyrics(
+                plain_lyrics,
+                assets.audio_path,
+                assets.duration_sec,
+                progress_cb=_ai_msg,
+            )
+            if lines:
+                lrc_src = f"{lrc_src}+ai"
+                sync_note = info.get("note") or ""
+        except Exception:
+            lines = []
+
+    if not lines and ai_align_enabled and not custom_lrc.strip():
+        try:
+            lines, info = transcribe_lyrics_fallback(
+                assets.audio_path,
+                assets.duration_sec,
+                progress_cb=_ai_msg,
+            )
+            if lines:
+                lrc_src = "ai_asr"
+                sync_note = info.get("note") or ""
+        except Exception:
+            lines = []
+
+    if lines and not ai_align_enabled and lrc_src == "lrclib":
+        est_offset = estimate_lyrics_offset(lines, assets.audio_path, assets.duration_sec, matched_dur)
+        if abs(est_offset) >= 0.5:
+            lines = shift_lyrics(lines, est_offset)
+            auto_offset = est_offset
+            sync_note = f"Tự động căn khớp lời ({est_offset:+.1f}s)"
+            if progress_cb:
+                progress_cb(72, sync_note)
+
+    # Dịch tay ĐÈ LÊN kết quả AI Align thay vì tắt AI Align!
+    if lines and abs(manual_offset) >= 0.05:
+        lines = shift_lyrics(lines, manual_offset)
+        part = f"chỉnh tay {manual_offset:+.1f}s"
+        sync_note = f"{sync_note} • {part}" if sync_note else part
+
+    return lines, raw_lrc, lrc_src, sync_note, auto_offset
+
+
 def run_song_headless(
     item: dict,
     cfg: dict,
@@ -90,6 +217,9 @@ def run_song_headless(
     custom_segments: Optional[list[dict]] = None,
     custom_lrc: str = "",
     assets: Optional[TrackAssets] = None,
+    pre_aligned_lines: Optional[list[LyricLine]] = None,
+    pre_lrc_src: str = "",
+    pre_sync_note: str = "",
     progress_cb: Optional[Callable[[float, str], None]] = None,
 ) -> dict:
     """Chạy trọn gói 1 bài hát hoàn toàn ngầm (không cần Aeri, không cần OBS)."""
@@ -117,100 +247,38 @@ def run_song_headless(
 
         assets = download_track(item, cache_dir, progress_cb=_dl_cb, prefer_album_audio=prefer_album)
 
-    # 2. Lấy lời bài hát (syncedLyrics -> plainLyrics -> AI nghe chép lời)
-    if progress_cb:
-        progress_cb(36, f"Đang tìm lời bài hát: {assets.title}...")
-
-    matched_dur = 0.0
-    plain_lyrics = ""
-    sync_note = ""
-
-    def _ai_msg(m: str):
+    # 2. Lấy lời bài hát & căn khớp (tái sử dụng lời đã AI Align ở Preview nếu có để giữ đồng bộ 100%)
+    if pre_aligned_lines and not custom_lrc.strip():
+        lines = _clone_lines(pre_aligned_lines)
+        lrc_src = pre_lrc_src or "cached"
+        sync_note = pre_sync_note or ""
+        if abs(manual_offset) >= 0.05:
+            lines = shift_lyrics(lines, manual_offset)
+            part = f"chỉnh tay {manual_offset:+.1f}s"
+            sync_note = f"{sync_note} • {part}" if sync_note else part
         if progress_cb:
-            progress_cb(40, m)
-
-    if custom_lrc.strip():
-        lines = parse_lrc(custom_lrc, total_duration=assets.duration_sec)
-        lrc_src = "manual"
+            progress_cb(41, "Dùng lại bộ lời đã AI căn khớp từ Xem trước...")
     else:
-        lines, raw_lrc, lrc_src, matched_dur, plain_lyrics = fetch_lyrics_any(
-            assets.title, assets.artist, assets.duration_sec
+        def _lyr_cb(pct: float, msg: str):
+            if progress_cb:
+                # Ánh xạ 36..72% -> 36..41% trong thanh tiến độ render tổng
+                mapped = 36.0 + (max(0.0, min(100.0, pct)) - 36.0) * (5.0 / 36.0)
+                progress_cb(max(36.0, min(41.0, mapped)), msg)
+
+        lines, _raw_lrc, lrc_src, sync_note, _auto_off = _resolve_and_align_lyrics(
+            assets=assets,
+            ai_align_enabled=ai_align_enabled,
+            custom_lrc=custom_lrc,
+            manual_offset=manual_offset,
+            progress_cb=_lyr_cb,
         )
-
-    # 2b. Căn khớp từng chữ bằng AI (faster-whisper) hoặc tự tạo mốc cho plainLyrics / ASR
-    if lines and ai_align_enabled and abs(manual_offset) < 0.01:
-        try:
-            aligned_lines, info = align_synced_lyrics(
-                lines,
-                assets.audio_path,
-                assets.duration_sec,
-                matched_dur,
-                progress_cb=_ai_msg,
-            )
-            match_ratio = float(info.get("matched_word_ratio", 1.0))
-            if info.get("mode") in ("ai_synced", "ai_offset_only") and match_ratio < 0.22 and lrc_src in ("lrclib", "syncedlyrics"):
-                # Lời tải về không khớp nội dung bài đang hát -> thử plainLyrics chuẩn cùng tên bài
-                _, _, p_src, _, p_text = fetch_lyrics_any(assets.title, assets.artist, assets.duration_sec)
-                if p_text and p_src.endswith("_plain"):
-                    plain_lyrics = p_text
-                    lrc_src = p_src
-                    lines = []
-                else:
-                    lines = aligned_lines
-                    sync_note = info.get("note") or ""
-            else:
-                lines = aligned_lines
-                sync_note = info.get("note") or ""
-        except Exception:
-            est_offset = estimate_lyrics_offset(lines, assets.audio_path, assets.duration_sec, matched_dur)
-            if abs(est_offset) >= 0.5:
-                lines = shift_lyrics(lines, est_offset)
-                sync_note = f"Căn lệch dự phòng ({est_offset:+.1f}s)"
-    elif not lines and plain_lyrics and ai_align_enabled:
-        try:
-            lines, info = align_plain_lyrics(
-                plain_lyrics,
-                assets.audio_path,
-                assets.duration_sec,
-                progress_cb=_ai_msg,
-            )
-            if lines:
-                lrc_src = f"{lrc_src}+ai"
-                sync_note = info.get("note") or ""
-        except Exception:
-            lines = []
-
-    if not lines and ai_align_enabled:
-        try:
-            lines, info = transcribe_lyrics_fallback(
-                assets.audio_path,
-                assets.duration_sec,
-                progress_cb=_ai_msg,
-            )
-            if lines:
-                lrc_src = "ai_asr"
-                sync_note = info.get("note") or ""
-        except Exception:
-            lines = []
 
     if not lines:
         raise RuntimeError(
             f"Không tìm thấy hoặc không tạo được lời đồng bộ cho '{assets.title}"
             f"{' - ' + assets.artist if assets.artist else ''}'. "
-            "Hãy thử bật 'Tự động căn khớp lời (AI Align)' hoặc dán file LRC ở tab 'Chọn Đoạn Thủ Công'."
+            "Hãy thử bật 'AI căn khớp lời' hoặc dán file LRC ở tab 'Chọn Đoạn Thủ Công'."
         )
-
-    # Căn chỉnh thủ công hoặc fallback RMS khi tắt AI Align
-    if abs(manual_offset) >= 0.05:
-        lines = shift_lyrics(lines, manual_offset)
-        sync_note = f"Chỉnh tay ({manual_offset:+.1f}s)"
-    elif not ai_align_enabled and lrc_src == "lrclib":
-        est_offset = estimate_lyrics_offset(lines, assets.audio_path, assets.duration_sec, matched_dur)
-        if abs(est_offset) >= 0.5:
-            lines = shift_lyrics(lines, est_offset)
-            sync_note = f"Tự động căn khớp lời ({est_offset:+.1f}s)"
-            if progress_cb:
-                progress_cb(40, sync_note)
 
     # 3. Chọn các đoạn highlight 30-45s khớp chuẩn câu hát
     if custom_segments:
@@ -304,7 +372,20 @@ class StudioJobManager:
         self._executor = ThreadPoolExecutor(max_workers=1)
         self._lock = threading.Lock()
         self.jobs: list[JobInfo] = []
-        self._cached_previews: dict[str, tuple[TrackAssets, list[LyricLine], str]] = {}
+        self._cached_previews: dict[str, tuple[TrackAssets, list[LyricLine], str, str]] = {}
+        self._preview_state: dict = {"active": False, "pct": 0.0, "step": ""}
+
+    def get_preview_status(self) -> dict:
+        with self._lock:
+            return dict(self._preview_state)
+
+    def get_preview_assets(self, track_id: str) -> Optional[TrackAssets]:
+        entry = self._cached_previews.get(track_id)
+        return entry[0] if entry else None
+
+    def _set_preview_state(self, active: bool, pct: float, step: str) -> None:
+        with self._lock:
+            self._preview_state = {"active": active, "pct": round(max(0.0, min(100.0, pct)), 1), "step": step}
 
     def list_jobs(self) -> list[dict]:
         with self._lock:
@@ -338,69 +419,85 @@ class StudioJobManager:
             created.append(asdict(job))
         return created
 
-    def prepare_manual_preview(self, query: str) -> dict:
+    def prepare_manual_preview(
+        self,
+        query: str,
+        prefer_album_audio: Optional[bool] = None,
+        ai_align_enabled: Optional[bool] = None,
+    ) -> dict:
         cfg = self._config_loader()
+        cfg_changed = False
+        if prefer_album_audio is not None:
+            cfg["prefer_album_audio"] = bool(prefer_album_audio)
+            cfg_changed = True
+        if ai_align_enabled is not None:
+            cfg["ai_align_enabled"] = bool(ai_align_enabled)
+            cfg_changed = True
+        if cfg_changed:
+            save_config(cfg)
+
         cache_dir = Path(cfg.get("cache_dir") or str(get_default_cache_dir()))
         items = expand_inputs([query])
         if not items:
             raise ValueError("Hãy nhập tên bài hát hoặc link YouTube.")
+
         prefer_album = bool(cfg.get("prefer_album_audio", True))
-        ai_align_enabled = bool(cfg.get("ai_align_enabled", True))
-        assets = download_track(items[0], cache_dir, prefer_album_audio=prefer_album)
-        lines, raw_lrc, lrc_src, matched_dur, plain_lyrics = fetch_lyrics_any(
-            assets.title, assets.artist, assets.duration_sec
-        )
-        est_offset = 0.0
-        sync_note = ""
-        if lines and ai_align_enabled:
-            try:
-                lines, info = align_synced_lyrics(lines, assets.audio_path, assets.duration_sec, matched_dur)
-                est_offset = float(info.get("global_offset", 0.0) or 0.0)
-                sync_note = info.get("note") or ""
-            except Exception:
-                est_offset = estimate_lyrics_offset(lines, assets.audio_path, assets.duration_sec, matched_dur)
-                if abs(est_offset) >= 0.5:
-                    lines = shift_lyrics(lines, est_offset)
-        elif not lines and plain_lyrics and ai_align_enabled:
-            try:
-                lines, info = align_plain_lyrics(plain_lyrics, assets.audio_path, assets.duration_sec)
-                if lines:
-                    lrc_src = f"{lrc_src}+ai"
-                    sync_note = info.get("note") or ""
-            except Exception:
-                lines = []
-        elif not lines and ai_align_enabled:
-            try:
-                lines, info = transcribe_lyrics_fallback(assets.audio_path, assets.duration_sec)
-                if lines:
-                    lrc_src = "ai_asr"
-                    sync_note = info.get("note") or ""
-            except Exception:
-                lines = []
-        elif lines and not ai_align_enabled:
-            est_offset = estimate_lyrics_offset(lines, assets.audio_path, assets.duration_sec, matched_dur)
-            if abs(est_offset) >= 0.5:
-                lines = shift_lyrics(lines, est_offset)
+        use_ai = bool(cfg.get("ai_align_enabled", True))
 
-        suggestions = find_lyric_highlights(lines, assets.audio_path, assets.duration_sec, cfg) if lines else []
+        self._set_preview_state(True, 5.0, "Đang tìm thông tin bài hát...")
+        try:
+            def _dl_cb(pct: float, msg: str):
+                self._set_preview_state(True, min(35.0, pct), msg)
 
-        self._cached_previews[assets.track_id] = (assets, lines, lrc_src)
-        return {
-            "track_id": assets.track_id,
-            "title": assets.title,
-            "artist": assets.artist,
-            "duration_sec": round(assets.duration_sec, 2),
-            "lyrics_source": lrc_src,
-            "sync_note": sync_note,
-            "auto_offset_sec": est_offset,
-            "has_synced": bool(lines),
-            "raw_lrc": raw_lrc,
-            "lines": [
-                {"index": i, "start": round(ln.start, 2), "end": round(ln.end, 2), "text": ln.text}
-                for i, ln in enumerate(lines)
-            ],
-            "suggestions": suggestions,
-        }
+            assets = download_track(
+                items[0],
+                cache_dir,
+                progress_cb=_dl_cb,
+                prefer_album_audio=prefer_album,
+            )
+
+            def _lyr_cb(pct: float, msg: str):
+                self._set_preview_state(True, max(36.0, min(88.0, pct)), msg)
+
+            lines, raw_lrc, lrc_src, sync_note, est_offset = _resolve_and_align_lyrics(
+                assets=assets,
+                ai_align_enabled=use_ai,
+                custom_lrc="",
+                manual_offset=0.0,
+                progress_cb=_lyr_cb,
+            )
+
+            self._set_preview_state(True, 92.0, "Đang chọn gợi ý đoạn điệp khúc hay nhất...")
+            suggestions = find_lyric_highlights(lines, assets.audio_path, assets.duration_sec, cfg) if lines else []
+
+            self._cached_previews[assets.track_id] = (assets, _clone_lines(lines), lrc_src, sync_note)
+            self._set_preview_state(False, 100.0, "Sẵn sàng nghe thử & chọn đoạn!")
+            return {
+                "track_id": assets.track_id,
+                "title": assets.title,
+                "artist": assets.artist,
+                "duration_sec": round(assets.duration_sec, 2),
+                "lyrics_source": lrc_src,
+                "sync_note": sync_note,
+                "auto_offset_sec": est_offset,
+                "has_synced": bool(lines),
+                "raw_lrc": raw_lrc,
+                "audio_url": f"/api/preview/audio/{assets.track_id}",
+                "cover_url": f"/api/preview/cover/{assets.track_id}",
+                "lines": [
+                    {
+                        "index": i,
+                        "start": round(ln.start, 2),
+                        "end": round(ln.end, 2),
+                        "text": ln.text,
+                        "has_word_ts": bool(ln.has_word_ts),
+                    }
+                    for i, ln in enumerate(lines)
+                ],
+                "suggestions": suggestions,
+            }
+        finally:
+            self._set_preview_state(False, 100.0, "")
 
     def enqueue_custom_render(
         self,
@@ -410,8 +507,8 @@ class StudioJobManager:
         custom_lrc: str = "",
     ) -> dict:
         if track_id not in self._cached_previews:
-            raise ValueError("Phiên xem trước đã hết hạn, hãy bấm 'Tải lời & gợi ý' lại.")
-        assets, _, _ = self._cached_previews[track_id]
+            raise ValueError("Phiên xem trước đã hết hạn, hãy bấm 'Tải lời & nghe thử' lại.")
+        assets, pre_lines, pre_src, pre_note = self._cached_previews[track_id]
         jid = uuid.uuid4().hex[:10]
         job = JobInfo(
             job_id=jid,
@@ -429,6 +526,9 @@ class StudioJobManager:
             segments,
             custom_lrc,
             assets,
+            _clone_lines(pre_lines) if pre_lines else None,
+            pre_src,
+            pre_note,
         )
         return asdict(job)
 
@@ -440,6 +540,9 @@ class StudioJobManager:
         custom_segments: Optional[list[dict]],
         custom_lrc: str,
         assets: Optional[TrackAssets],
+        pre_aligned_lines: Optional[list[LyricLine]] = None,
+        pre_lrc_src: str = "",
+        pre_sync_note: str = "",
     ) -> None:
         with self._lock:
             job.status = "running"
@@ -460,6 +563,9 @@ class StudioJobManager:
                 custom_segments=custom_segments,
                 custom_lrc=custom_lrc,
                 assets=assets,
+                pre_aligned_lines=pre_aligned_lines,
+                pre_lrc_src=pre_lrc_src,
+                pre_sync_note=pre_sync_note,
                 progress_cb=_cb,
             )
             with self._lock:
