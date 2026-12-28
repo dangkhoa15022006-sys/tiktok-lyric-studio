@@ -9,6 +9,7 @@ venv/
 # Build outputs
 build/
 dist/
+vendor/
 *.log
 
 # User data & cache
