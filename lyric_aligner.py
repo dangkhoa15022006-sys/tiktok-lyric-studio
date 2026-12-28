@@ -507,6 +507,122 @@ def _interpolate_words_in_span(
     return out
 
 
+def _estimate_piecewise_offsets(
+    lines: list[LyricLine],
+    asr_words: list[dict],
+    audio_dur: float,
+    lrc_dur: float,
+    global_off: float,
+) -> list[float]:
+    """
+    Tính độ lệch theo từng đoạn 12 câu cho video sân khấu / TV Show / MV có nghỉ giữa bài.
+    Với bài studio bình thường (|audio_dur - lrc_dur| <= 4.0s), giữ nguyên global_off.
+    """
+    n_lines = len(lines)
+    if n_lines == 0 or lrc_dur <= 0 or abs(audio_dur - lrc_dur) <= 4.0:
+        return [global_off] * n_lines
+
+    chunk_size = 12
+    line_offs = [global_off] * n_lines
+    cur_off = global_off
+    min_asr_t = 0.0
+    max_delta_up = max(45.0, abs(audio_dur - lrc_dur) + 25.0)
+
+    for c_start in range(0, n_lines, chunk_size):
+        c_end = min(n_lines, c_start + chunk_size)
+        chunk_lines = lines[c_start:c_end]
+
+        lrc_flat: list[tuple[float, str, int]] = []
+        for rel_i, ln in enumerate(chunk_lines):
+            for w in ln.words:
+                nt = _norm_tok(w.text)
+                if nt:
+                    lrc_flat.append((w.start, nt, rel_i))
+
+        asr_flat: list[tuple[float, str, float]] = []
+        for aw in asr_words:
+            ws = float(aw["s"])
+            if ws < min_asr_t - 2.0:
+                continue
+            nt = _norm_tok(aw["w"])
+            if nt:
+                asr_flat.append((ws, nt, max(0.3, float(aw.get("p", 0.5)))))
+
+        chunk_off = cur_off
+        if len(lrc_flat) >= 4 and len(asr_flat) >= 4:
+            uni_counts = Counter(tok for _, tok, _ in lrc_flat)
+            lrc_uni_idx: dict[str, list[tuple[float, int]]] = {}
+            for t, tok, li in lrc_flat:
+                if len(tok) >= 2 and uni_counts[tok] <= 6:
+                    lrc_uni_idx.setdefault(tok, []).append((t, li))
+
+            lrc_bi_idx: dict[tuple[str, str], list[tuple[float, int]]] = {}
+            for i in range(len(lrc_flat) - 1):
+                t1, tok1, li1 = lrc_flat[i]
+                t2, tok2, li2 = lrc_flat[i + 1]
+                if li1 == li2 or (t2 - t1 <= 2.5):
+                    lrc_bi_idx.setdefault((tok1, tok2), []).append((t1, li1))
+
+            min_off = cur_off - 12.0
+            max_off = cur_off + max_delta_up
+            votes: list[tuple[float, float, int]] = []
+            for j in range(len(asr_flat)):
+                ta, toka, prob = asr_flat[j]
+                if j + 1 < len(asr_flat):
+                    ta2, toka2, prob2 = asr_flat[j + 1]
+                    if ta2 - ta <= 2.0:
+                        cands = lrc_bi_idx.get((toka, toka2))
+                        if cands and len(cands) <= 10:
+                            w = 4.0 * (0.5 + 0.5 * min(prob, prob2))
+                            for tl, li in cands:
+                                d = ta - tl
+                                if min_off <= d <= max_off:
+                                    votes.append((d, w, li))
+                cands_u = lrc_uni_idx.get(toka)
+                if cands_u:
+                    w = 1.0 * (0.5 + 0.5 * prob)
+                    for tl, li in cands_u:
+                        d = ta - tl
+                        if min_off <= d <= max_off:
+                            votes.append((d, w, li))
+
+            if votes:
+                votes.sort(key=lambda x: x[0])
+                d_vals = [v[0] for v in votes]
+                best_weight = 0.0
+                best_center = cur_off
+                lo_ptr = 0
+                hi_ptr = 0
+                n_v = len(votes)
+                cur_center = d_vals[0]
+                end_center = d_vals[-1]
+                while cur_center <= end_center:
+                    w_lo = cur_center - 0.75
+                    w_hi = cur_center + 0.75
+                    while lo_ptr < n_v and d_vals[lo_ptr] < w_lo:
+                        lo_ptr += 1
+                    while hi_ptr < n_v and d_vals[hi_ptr] <= w_hi:
+                        hi_ptr += 1
+                    if hi_ptr > lo_ptr:
+                        tot_w = sum(votes[k][1] for k in range(lo_ptr, hi_ptr))
+                        if tot_w > best_weight:
+                            best_weight = tot_w
+                            best_center = cur_center
+                    cur_center += 0.25
+
+                inliers = [(d, w, li) for d, w, li in votes if abs(d - best_center) <= 0.70]
+                matched_lines = len({li for _, _, li in inliers})
+                if inliers and best_weight >= 8.0 and matched_lines >= 3:
+                    chunk_off = round(_weighted_median([(d, w) for d, w, _ in inliers]), 3)
+                    cur_off = chunk_off
+
+        for li in range(c_start, c_end):
+            line_offs[li] = chunk_off
+        min_asr_t = max(min_asr_t, lines[c_end - 1].start + cur_off - 4.0)
+
+    return line_offs
+
+
 def align_synced_lyrics(
     lines: list[LyricLine],
     audio_path: Path,
@@ -516,7 +632,7 @@ def align_synced_lyrics(
 ) -> tuple[list[LyricLine], dict]:
     """
     Khớp chính xác 2 pha cho lời LRC có sẵn timestamp:
-    - Phase A: RANSAC tìm offset tổng thể (-60s .. +120s)
+    - Phase A: RANSAC tìm offset tổng thể + piecewise theo từng đoạn 12 câu (chống đoạn nghỉ sân khấu giữa bài)
     - Phase B: Bounded Monotonic DP neo lại từng câu & từng từ theo giọng hát thật.
     """
     if not lines:
@@ -532,16 +648,20 @@ def align_synced_lyrics(
     if len(asr_words) < 6:
         return lines, {"mode": "unchanged", "matched_word_ratio": 1.0, "note": "AI không phát hiện đủ giọng hát"}
 
-    # Phase A: Global Offset
+    # Phase A: Global Offset + Piecewise Chunk RANSAC
     global_off, peak_w, n_off_lines = _estimate_global_offset_ransac(lines, asr_words, audio_dur, lrc_dur)
+    line_offs = _estimate_piecewise_offsets(lines, asr_words, audio_dur, lrc_dur, global_off)
+    min_off_val = min(line_offs) if line_offs else global_off
+    max_off_val = max(line_offs) if line_offs else global_off
     shifted_lines: list[LyricLine] = []
-    for ln in lines:
-        ns = max(0.0, ln.start + global_off)
-        ne = max(ns + 0.25, ln.end + global_off)
+    for li, ln in enumerate(lines):
+        off_i = line_offs[li]
+        ns = max(0.0, ln.start + off_i)
+        ne = max(ns + 0.25, ln.end + off_i)
         ws = [
             LyricWord(
-                start=round(max(0.0, w.start + global_off), 3),
-                end=round(max(0.1, w.end + global_off), 3),
+                start=round(max(0.0, w.start + off_i), 3),
+                end=round(max(0.1, w.end + off_i), 3),
                 text=w.text,
             )
             for w in ln.words
@@ -557,7 +677,7 @@ def align_synced_lyrics(
             flat_meta.append((li, wi))
 
     asr_tokens = [(float(aw["s"]), float(aw["e"]), _norm_tok(aw["w"])) for aw in asr_words]
-    win = 6.0 if (lrc_dur > 0 and abs(audio_dur - lrc_dur) > 5.0) else 3.5
+    win = 4.5 if (lrc_dur > 0 and abs(audio_dur - lrc_dur) > 4.0) else 3.5
     raw_anchors = _bounded_monotonic_dp(flat_lrc_tokens, asr_tokens, window_sec=win)
     anchors = _filter_spike_anchors(raw_anchors, [t for t, _ in flat_lrc_tokens], asr_words, max_dev=1.8)
 
@@ -712,7 +832,9 @@ def align_synced_lyrics(
 
     ratio = len(anchors) / float(max(1, len(flat_lrc_tokens)))
     note_parts = []
-    if abs(global_off) >= 0.4:
+    if max_off_val - min_off_val >= 2.0:
+        note_parts.append(f"dịch {min_off_val:+.1f}s..{max_off_val:+.1f}s")
+    elif abs(global_off) >= 0.4:
         note_parts.append(f"dịch {global_off:+.1f}s")
     note_parts.append(f"AI khớp {int(round(ratio * 100))}% mốc từ")
     return aligned, {
