@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 
 
-APP_VERSION = "1.1.0"
+APP_VERSION = "1.2.0"
 
 
 def get_resource_dir() -> Path:
@@ -69,6 +69,12 @@ def get_default_cache_dir() -> Path:
     return p
 
 
+def get_models_dir() -> Path:
+    p = get_data_dir() / "models"
+    p.mkdir(parents=True, exist_ok=True)
+    return p
+
+
 def get_config_path() -> Path:
     return get_data_dir() / "config.json"
 
@@ -110,6 +116,7 @@ def default_config() -> dict:
         "watermark_enabled": False,
         "watermark_text": "",
         "prefer_album_audio": True,
+        "ai_align_enabled": True,
         "lyric_style": "karaoke",
         "web_port": 8765,
     }
