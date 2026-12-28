@@ -9,11 +9,46 @@ import time
 from pathlib import Path
 
 
+APP_VERSION = "1.1.0"
+
+
 def get_resource_dir() -> Path:
     """Thư mục chứa tài nguyên tĩnh (static/, assets/) — tương thích cả source lẫn PyInstaller."""
     if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
         return Path(sys._MEIPASS)  # type: ignore[attr-defined]
     return Path(__file__).resolve().parent
+
+
+def get_bundled_bin_dir() -> Path | None:
+    """Trả về thư mục chứa ffmpeg/ffprobe/node đóng gói kèm app (nếu tồn tại)."""
+    if getattr(sys, "frozen", False):
+        cand = Path(sys.executable).resolve().parent / "bin"
+    else:
+        cand = Path(__file__).resolve().parent / "vendor" / "bin"
+    return cand if cand.is_dir() else None
+
+
+def inject_bundled_bin_to_path() -> Path | None:
+    """Ưu tiên thư mục bin/ đóng gói kèm app lên đầu PATH để chạy độc lập không cần cài ngoài."""
+    bin_dir = get_bundled_bin_dir()
+    if bin_dir is None:
+        return None
+    bin_str = str(bin_dir)
+    current = os.environ.get("PATH", "")
+    parts = [p for p in current.split(os.pathsep) if p]
+    if not any(os.path.normcase(p) == os.path.normcase(bin_str) for p in parts):
+        os.environ["PATH"] = os.pathsep.join([bin_str, *parts])
+    return bin_dir
+
+
+def get_ytdlp_js_runtimes() -> dict:
+    """Chỉ định node.exe đóng gói kèm app cho yt-dlp nếu có, ngược lại dùng node trên hệ thống."""
+    bin_dir = get_bundled_bin_dir()
+    if bin_dir is not None:
+        node_exe = bin_dir / "node.exe"
+        if node_exe.is_file():
+            return {"node": {"path": str(node_exe)}}
+    return {"node": {}}
 
 
 def get_data_dir() -> Path:
