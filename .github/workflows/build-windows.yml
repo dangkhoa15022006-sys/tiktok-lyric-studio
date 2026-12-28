@@ -18,11 +18,6 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Set up Node.js 22
-        uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-
       - name: Install Python dependencies
         run: |
           python -m pip install --upgrade pip
@@ -31,16 +26,13 @@ jobs:
       - name: Generate logo & wizard assets
         run: python assets/make_logo.py
 
-      - name: Prepare bundled runtime (FFmpeg, Node.js, WebView2)
-        run: python scripts/prepare_runtime.py
-
       - name: Build EXE with PyInstaller
         run: python -m PyInstaller --noconfirm --clean TikTokLyricStudio.spec
 
-      - name: Compile Inno Setup installer
+      - name: Compile Inno Setup Online Installer
         shell: pwsh
         run: |
-          $ver = if ($env:GITHUB_REF_NAME -match '^v(.+)$') { $matches[1] } else { '1.1.0' }
+          $ver = if ($env:GITHUB_REF_NAME -match '^v(.+)$') { $matches[1] } else { '1.2.0' }
           $isccCandidates = @(
             (Get-Command iscc -ErrorAction SilentlyContinue).Source,
             "C:\Program Files (x86)\Inno Setup 6\ISCC.exe",
