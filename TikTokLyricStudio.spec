@@ -17,13 +17,12 @@ hiddenimports = [
     "uvicorn.protocols.websockets.auto",
     "uvicorn.lifespan",
     "uvicorn.lifespan.on",
-    "scipy.signal",
-    "scipy.special._ufuncs",
     "pystray._win32",
     "qrcode.image.pil",
+    "lyric_aligner",
 ]
 
-for pkg in ("webview", "pystray", "yt_dlp", "syncedlyrics"):
+for pkg in ("webview", "pystray", "yt_dlp", "syncedlyrics", "faster_whisper", "ctranslate2", "tokenizers"):
     p_datas, p_bins, p_hidden = collect_all(pkg)
     datas += p_datas
     binaries += p_bins
@@ -40,7 +39,27 @@ a = Analysis(
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=["tkinter.test", "pytest"],
+    excludes=[
+        "av",
+        "onnxruntime",
+        "scipy",
+        "matplotlib",
+        "pandas",
+        "tkinter",
+        "tkinter.test",
+        "lxml",
+        "pytest",
+        "IPython",
+        "notebook",
+        "jupyter",
+        "pygments",
+        "sphinx",
+        "docutils",
+        "PyQt5",
+        "PyQt6",
+        "PySide6",
+        "wx",
+    ],
     noarchive=False,
     optimize=0,
 )
