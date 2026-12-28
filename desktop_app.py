@@ -21,12 +21,13 @@ import uvicorn
 import webview
 from PIL import Image
 
-from app_paths import cleanup_old_cache, ensure_migrated, get_default_output_dir, get_resource_dir
+from app_paths import cleanup_old_cache, ensure_migrated, get_default_output_dir, get_resource_dir, inject_bundled_bin_to_path
 from headless_pipeline import load_config
 from web_app import app, manager, window_hooks
 
 
-APP_USER_MODEL_ID = "TikTokLyricStudio.Desktop.1.0"
+APP_MUTEX_NAME = "TikTokLyricStudio_SingleInstance"
+APP_USER_MODEL_ID = "TikTokLyricStudio.Desktop.1.1"
 WM_SETICON = 0x0080
 ICON_SMALL = 0
 ICON_BIG = 1
@@ -76,7 +77,26 @@ def _apply_win32_window_icon(title: str, ico_path: Path) -> None:
         pass
 
 
+def _acquire_single_instance_mutex() -> int:
+    if os.name != "nt":
+        return 0
+    try:
+        handle = ctypes.windll.kernel32.CreateMutexW(None, False, APP_MUTEX_NAME)
+        return int(handle) if handle else 0
+    except Exception:
+        return 0
+
+
+def _release_single_instance_mutex(handle: int) -> None:
+    if os.name == "nt" and handle:
+        try:
+            ctypes.windll.kernel32.CloseHandle(handle)
+        except Exception:
+            pass
+
+
 def main() -> int:
+    inject_bundled_bin_to_path()
     _set_app_user_model_id()
     ensure_migrated()
     cfg = load_config()
@@ -85,6 +105,8 @@ def main() -> int:
     # Single-Instance: nếu app đã chạy rồi thì gọi bật cửa sổ lên trước rồi thoát
     if _try_wake_existing_instance(port):
         return 0
+
+    mutex_handle = _acquire_single_instance_mutex()
 
     # Dọn bộ nhớ tạm _cache cũ hơn 7 ngày dưới nền (không đụng tới video thành phẩm)
     threading.Thread(target=cleanup_old_cache, args=(7,), daemon=True).start()
@@ -204,6 +226,7 @@ def main() -> int:
 
     webview.start(gui="edgechromium")
     server.should_exit = True
+    _release_single_instance_mutex(mutex_handle)
     return 0
 
 
