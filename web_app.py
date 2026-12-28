@@ -4,6 +4,7 @@ import base64
 import html as html_lib
 import io
 import json
+import shutil
 import socket
 import subprocess
 import sys
@@ -23,14 +24,18 @@ from pydantic import BaseModel
 import qrcode
 
 from app_paths import (
+    APP_VERSION,
     ensure_migrated,
     get_archive_path,
+    get_bundled_bin_dir,
     get_default_output_dir,
     get_no_window_flags,
     get_resource_dir,
+    inject_bundled_bin_to_path,
 )
 from headless_pipeline import StudioJobManager, load_config, save_config
 
+inject_bundled_bin_to_path()
 ensure_migrated()
 RESOURCE_DIR = get_resource_dir()
 STATIC_DIR = RESOURCE_DIR / "static"
@@ -40,7 +45,7 @@ _archive_lock = threading.Lock()
 # Cho phép desktop_app.py gắn hook native (chọn thư mục bằng pywebview, hiện lại cửa sổ khi Single-Instance)
 window_hooks: dict[str, Callable] = {}
 
-app = FastAPI(title="TikTok Lyric Studio", version="1.0")
+app = FastAPI(title="TikTok Lyric Studio", version=APP_VERSION)
 manager = StudioJobManager(config_loader=load_config)
 
 
@@ -499,6 +504,17 @@ def mobile_download_page(folder: str, filename: str):
     html = html.replace("__SIZE_MB__", f"{f.stat().st_size / (1024 * 1024):.1f}")
     html = html.replace("__CAPTION_BLOCK__", cap_block)
     return HTMLResponse(html)
+
+
+@app.get("/api/runtime-status")
+def runtime_status():
+    return {
+        "version": APP_VERSION,
+        "bundled_bin": str(get_bundled_bin_dir() or ""),
+        "ffmpeg": shutil.which("ffmpeg") or "",
+        "ffprobe": shutil.which("ffprobe") or "",
+        "node": shutil.which("node") or "",
+    }
 
 
 @app.post("/api/open-folder")
