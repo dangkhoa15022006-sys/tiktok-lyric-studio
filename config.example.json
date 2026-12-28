@@ -1,0 +1,17 @@
+{
+  "output_dir": "",
+  "clip_count": 3,
+  "min_clip_sec": 30,
+  "max_clip_sec": 45,
+  "target_clip_sec": 38,
+  "fade_sec": 0.7,
+  "use_nvenc": true,
+  "nvenc_cq": 18,
+  "audio_bitrate": "320k",
+  "headless_fps": 60,
+  "watermark_enabled": false,
+  "watermark_text": "",
+  "prefer_album_audio": true,
+  "lyric_style": "karaoke",
+  "web_port": 8765
+}
