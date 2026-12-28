@@ -9,9 +9,29 @@ from pathlib import Path
 from typing import Optional
 
 import numpy as np
-from scipy.signal import butter, sosfiltfilt
 
 from app_paths import get_default_output_dir, get_no_window_flags
+
+
+def bandpass_vocal(
+    pcm: np.ndarray,
+    sr: int = 16000,
+    low_hz: float = 300.0,
+    high_hz: float = 3500.0,
+) -> np.ndarray:
+    """Lọc dải giọng hát 300-3500Hz không lệch pha bằng NumPy rFFT (thay scipy.signal)."""
+    if pcm.size < 64:
+        return pcm.astype(np.float32, copy=False)
+    x = pcm.astype(np.float32, copy=False)
+    n = x.size
+    spec = np.fft.rfft(x)
+    freqs = np.fft.rfftfreq(n, d=1.0 / sr)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        hp = 1.0 / (1.0 + (low_hz / np.maximum(freqs, 1e-6)) ** 8)
+        lp = 1.0 / (1.0 + (freqs / high_hz) ** 8)
+    hp[0] = 0.0
+    spec *= (hp * lp).astype(np.float32)
+    return np.fft.irfft(spec, n=n).astype(np.float32)
 
 
 def sanitize_filename(name: str, max_len: int = 80) -> str:
@@ -143,10 +163,9 @@ def find_highlights(video_path: str | Path, cfg: dict) -> list[tuple[float, floa
         e = min(duration, s + target_clip)
         return [(s, e, 0.5)]
 
-    # Lọc dải giọng hát 300Hz - 3500Hz bằng Butterworth bậc 4
+    # Lọc dải giọng hát 300Hz - 3500Hz không lệch pha bằng NumPy rFFT
     try:
-        sos = butter(4, [300.0, 3500.0], btype="bandpass", fs=sr, output="sos")
-        vocal = sosfiltfilt(sos, pcm).astype(np.float32)
+        vocal = bandpass_vocal(pcm, sr=sr)
     except Exception:
         vocal = pcm
 
