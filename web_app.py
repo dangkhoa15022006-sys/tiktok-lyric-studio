@@ -518,14 +518,25 @@ def mobile_download_page(folder: str, filename: str):
 
 
 @app.get("/api/runtime-status")
-def runtime_status():
-    return {
+def runtime_status(check_ai: bool = False):
+    payload = {
         "version": APP_VERSION,
         "bundled_bin": str(get_bundled_bin_dir() or ""),
         "ffmpeg": shutil.which("ffmpeg") or "",
         "ffprobe": shutil.which("ffprobe") or "",
         "node": shutil.which("node") or "",
     }
+    if check_ai:
+        try:
+            from lyric_aligner import _get_whisper_model
+
+            _get_whisper_model()
+            payload["ai_ready"] = True
+            payload["ai_error"] = ""
+        except Exception as exc:
+            payload["ai_ready"] = False
+            payload["ai_error"] = str(exc)
+    return payload
 
 
 @app.post("/api/open-folder")
