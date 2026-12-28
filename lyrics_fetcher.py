@@ -9,9 +9,8 @@ from typing import Optional
 
 import httpx
 import numpy as np
-from scipy.signal import butter, sosfiltfilt
 
-from highlight_cutter import extract_audio_pcm, to_hashtag_slug
+from highlight_cutter import bandpass_vocal, extract_audio_pcm, to_hashtag_slug
 
 
 @dataclass
@@ -222,8 +221,12 @@ def _score_pair(it_t: str, it_a: str, title: str, artist: str, duration_sec: flo
         else:
             nt_words = set(nt.split())
             it_words = set(it_t.split())
-            if nt_words:
-                score += 25.0 * (len(nt_words & it_words) / len(nt_words))
+            overlap = (len(nt_words & it_words) / len(nt_words)) if nt_words else 0.0
+            if overlap < 0.6:
+                return -999.0
+            score += 25.0 * overlap
+    else:
+        return -999.0
 
     if na and it_a:
         if na == it_a:
@@ -285,14 +288,12 @@ def _fetch_lrclib(title: str, artist: str, duration_sec: float) -> tuple[Optiona
         except Exception:
             pass
 
-    # 2. Thử /api/search với nhiều truy vấn gọn dần
+    # 2. Thử /api/search với nhiều truy vấn gọn dần (không search chỉ mỗi tên ca sĩ để tránh bắt nhầm bài khác)
     queries = []
     if clean_t and clean_a:
         queries.append(f"{clean_t} {clean_a}")
     if clean_t:
         queries.append(clean_t)
-    if clean_a:
-        queries.append(clean_a)
     if title and title != clean_t:
         queries.append(title)
 
@@ -323,7 +324,7 @@ def _fetch_lrclib(title: str, artist: str, duration_sec: float) -> tuple[Optiona
         except Exception:
             continue
 
-    return (best_lrc, best_dur) if best_score >= 25.0 else (None, 0.0)
+    return (best_lrc, best_dur) if best_score >= 40.0 else (None, 0.0)
 
 
 def _fetch_syncedlyrics(title: str, artist: str) -> Optional[str]:
@@ -350,41 +351,111 @@ def _fetch_syncedlyrics(title: str, artist: str) -> Optional[str]:
 
 def get_lrclib_synced_durations(title: str, artist: str) -> list[float]:
     """Tra nhanh danh sách thời lượng (giây) của các bản syncedLyrics khớp tên bài trên LRCLIB."""
-    headers = {"User-Agent": "TikTokLyricStudio/1.0"}
+    headers = {"User-Agent": "TikTokLyricStudio/1.2"}
     clean_t = _clean_search_title(title) or title
     clean_a = _clean_search_artist(artist)
-    q = f"{clean_t} {clean_a}".strip() or clean_t
-    if not q:
+    queries = []
+    if clean_t and clean_a:
+        queries.append(f"{clean_t} {clean_a}")
+    if clean_t:
+        queries.append(clean_t)
+    if not queries:
         return []
 
     nt = _norm_compare(clean_t)
     na = _norm_compare(clean_a)
     durs: list[float] = []
-    try:
-        r = httpx.get("https://lrclib.net/api/search", params={"q": q}, headers=headers, timeout=7)
-        if r.status_code != 200:
-            return []
-        items = r.json()
-        if not isinstance(items, list):
-            return []
-        for it in items:
-            if not (it.get("syncedLyrics") or "").strip():
+    for q in queries:
+        try:
+            r = httpx.get("https://lrclib.net/api/search", params={"q": q}, headers=headers, timeout=7)
+            if r.status_code != 200:
                 continue
-            d = float(it.get("duration") or 0.0)
-            if d <= 10:
+            items = r.json()
+            if not isinstance(items, list):
                 continue
-            it_t = _norm_compare(it.get("trackName") or "")
-            it_a = _norm_compare(it.get("artistName") or "")
-            match_t = nt and it_t and (nt == it_t or nt in it_t or it_t in nt)
-            match_swapped = na and it_t and (na == it_t or na in it_t or it_t in na)
-            if match_t or match_swapped:
-                # Ưu tiên bản có artist trùng nếu cung cấp artist
-                if na and match_t and it_a and not (na in it_a or it_a in na):
+            for it in items:
+                if not (it.get("syncedLyrics") or "").strip():
                     continue
-                durs.append(d)
-    except Exception:
-        return []
+                d = float(it.get("duration") or 0.0)
+                if d <= 10:
+                    continue
+                it_t = _norm_compare(it.get("trackName") or "")
+                it_a = _norm_compare(it.get("artistName") or "")
+                match_t = nt and it_t and (nt == it_t or nt in it_t or it_t in nt)
+                match_swapped = na and it_t and (na == it_t or na in it_t or it_t in na)
+                if match_t or match_swapped:
+                    if na and match_t and it_a and q != clean_t and not (na in it_a or it_a in na):
+                        continue
+                    durs.append(d)
+            if durs:
+                return durs
+        except Exception:
+            continue
     return durs
+
+
+def _fetch_lrclib_plain(title: str, artist: str, duration_sec: float) -> tuple[Optional[str], float]:
+    headers = {"User-Agent": "TikTokLyricStudio/1.2"}
+    clean_t = _clean_search_title(title) or title
+    clean_a = _clean_search_artist(artist)
+    queries = []
+    if clean_t and clean_a:
+        queries.append(f"{clean_t} {clean_a}")
+    if clean_t:
+        queries.append(clean_t)
+
+    best_plain: Optional[str] = None
+    best_dur = 0.0
+    best_score = -999.0
+    for q in queries:
+        try:
+            r = httpx.get("https://lrclib.net/api/search", params={"q": q}, headers=headers, timeout=10)
+            if r.status_code != 200:
+                continue
+            items = r.json()
+            if not isinstance(items, list):
+                continue
+            for it in items:
+                pl = (it.get("plainLyrics") or "").strip()
+                if len([x for x in pl.splitlines() if x.strip()]) < 4:
+                    continue
+                it_t = _norm_compare(it.get("trackName") or "")
+                it_a = _norm_compare(it.get("artistName") or "")
+                item_dur = it.get("duration")
+                sc = max(
+                    _score_pair(it_t, it_a, title, artist, duration_sec, item_dur),
+                    _score_pair(it_t, it_a, artist, title, duration_sec, item_dur) if artist else -999.0,
+                )
+                if sc > best_score:
+                    best_score = sc
+                    best_plain = pl
+                    best_dur = float(item_dur or 0.0)
+            if best_score >= 55.0 and best_plain:
+                return best_plain, best_dur
+        except Exception:
+            continue
+    return (best_plain, best_dur) if best_score >= 40.0 else (None, 0.0)
+
+
+def _fetch_syncedlyrics_plain(title: str, artist: str) -> Optional[str]:
+    try:
+        import syncedlyrics
+    except Exception:
+        return None
+    clean_t = _clean_search_title(title) or title
+    clean_a = _clean_search_artist(artist)
+    q = f"{clean_t} {clean_a}".strip()
+    if not q:
+        return None
+    try:
+        res = syncedlyrics.search(q, synced_only=False)
+        if res and len([x for x in res.splitlines() if x.strip()]) >= 4:
+            # Bỏ timestamp nếu lỡ trả về LRC
+            stripped = _TS_RE.sub("", res).strip()
+            return stripped or None
+    except Exception:
+        return None
+    return None
 
 
 def fetch_synced_lyrics(title: str, artist: str, duration_sec: float = 0.0) -> tuple[list[LyricLine], str, str, float]:
@@ -407,8 +478,29 @@ def fetch_synced_lyrics(title: str, artist: str, duration_sec: float = 0.0) -> t
     return [], "", "", 0.0
 
 
+def fetch_lyrics_any(title: str, artist: str, duration_sec: float = 0.0) -> tuple[list[LyricLine], str, str, float, str]:
+    """
+    Ưu tiên lấy lời đồng bộ (LRCLIB -> syncedlyrics), nếu không có thì trả về plainLyrics
+    để AI Align tự gắn mốc thời gian.
+    Trả về (lines, raw_lrc, source_name, matched_duration, plain_lyrics).
+    """
+    lines, raw, src, matched_dur = fetch_synced_lyrics(title, artist, duration_sec)
+    if lines:
+        return lines, raw, src, matched_dur, ""
+
+    plain, plain_dur = _fetch_lrclib_plain(title, artist, duration_sec)
+    if plain:
+        return [], "", "lrclib_plain", plain_dur, plain
+
+    plain = _fetch_syncedlyrics_plain(title, artist)
+    if plain:
+        return [], "", "syncedlyrics_plain", 0.0, plain
+
+    return [], "", "", 0.0, ""
+
+
 def shift_lyrics(lines: list[LyricLine], offset_sec: float) -> list[LyricLine]:
-    """Dịch toàn bộ timestamp câu & từ theo offset_sec (giây)."""
+    """Dịch toàn bộ timestamp câu & từ theo offset_sec (giây), giữ nguyên has_word_ts."""
     if abs(offset_sec) < 0.01:
         return lines
     out: list[LyricLine] = []
@@ -423,7 +515,15 @@ def shift_lyrics(lines: list[LyricLine], offset_sec: float) -> list[LyricLine]:
             )
             for w in ln.words
         ]
-        out.append(LyricLine(start=round(ns, 3), end=round(ne, 3), text=ln.text, words=words))
+        out.append(
+            LyricLine(
+                start=round(ns, 3),
+                end=round(ne, 3),
+                text=ln.text,
+                words=words,
+                has_word_ts=ln.has_word_ts,
+            )
+        )
     return out
 
 
@@ -434,10 +534,10 @@ def estimate_lyrics_offset(
     lrc_dur: float,
 ) -> float:
     """
-    Tự động ước tính độ lệch giữa nhạc và lời (bằng cross-correlation dải giọng hát 300-3500Hz).
-    Chỉ chạy khi thời lượng audio lệch thời lượng bản LRCLIB > 2.2s.
+    Fallback ước tính độ lệch bằng cross-correlation dải giọng hát 300-3500Hz
+    (chỉ dùng khi tắt AI Align hoặc lỗi fallback).
     """
-    if not lines or (lrc_dur > 0 and abs(audio_dur - lrc_dur) <= 2.2):
+    if not lines:
         return 0.0
 
     sr = 16000
@@ -446,8 +546,7 @@ def estimate_lyrics_offset(
         return 0.0
 
     try:
-        sos = butter(4, [300.0, 3500.0], btype="bandpass", fs=sr, output="sos")
-        vocal = sosfiltfilt(sos, pcm)
+        vocal = bandpass_vocal(pcm, sr=sr)
     except Exception:
         vocal = pcm
 
@@ -470,16 +569,25 @@ def estimate_lyrics_offset(
     best_lag = 0.0
     best_corr = corr_zero
 
-    for lag in range(-120, 201):
+    max_lag = int(max(45.0, max(0.0, audio_dur - lrc_dur) + 25.0) * 10)
+    min_lag = -300
+    for lag in range(min_lag, max_lag + 1):
         if lag >= 0:
+            if lag >= n - 20:
+                break
             c = float(np.mean(v_env[lag:] * l_mask[: n - lag]))
         else:
+            if -lag >= n - 20:
+                continue
             c = float(np.mean(v_env[: n + lag] * l_mask[-lag:]))
         if c > best_corr:
             best_corr = c
             best_lag = lag / 10.0
 
-    if abs(best_lag) >= 0.5 and (best_corr - corr_zero) >= 0.035:
+    same_dur = lrc_dur > 0 and abs(audio_dur - lrc_dur) <= 2.2
+    min_gain = 0.05 if same_dur else 0.035
+    min_shift = 0.6 if same_dur else 0.5
+    if abs(best_lag) >= min_shift and (best_corr - corr_zero) >= min_gain:
         return round(best_lag, 2)
     return 0.0
 
@@ -515,8 +623,7 @@ def find_lyric_highlights(
 
     if pcm.size > sr * 2:
         try:
-            sos = butter(4, [300.0, 3500.0], btype="bandpass", fs=sr, output="sos")
-            vocal = sosfiltfilt(sos, pcm).astype(np.float32)
+            vocal = bandpass_vocal(pcm, sr=sr)
         except Exception:
             vocal = pcm
         for i, ln in enumerate(lines):
