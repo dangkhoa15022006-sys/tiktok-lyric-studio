@@ -14,7 +14,7 @@
 - **Quản lý gọn gàng:** Dọn tác vụ đã xong/lỗi trong **Hàng đợi xử lý**, dọn video xuống **Lịch sử** (không xóa file), chọn thư mục lưu tùy ý, tự dọn `_cache` cũ hơn 7 ngày.
 
 ## Cài đặt nhanh (Online Setup nhẹ gọn)
-Tải file **`TikTokLyricStudio-Setup-1.2.1.exe`** từ mục [Releases](https://github.com/dangkhoa15022006-sys/tiktok-lyric-studio/releases) rồi chạy cài đặt (`Next → Create a desktop shortcut → Install`).
+Tải file **`TikTokLyricStudio-Setup-1.2.2.exe`** từ mục [Releases](https://github.com/dangkhoa15022006-sys/tiktok-lyric-studio/releases) rồi chạy cài đặt (`Next → Create a desktop shortcut → Install`).
 
 Khi bấm **Install**, bộ cài **tự động kiểm tra và tải phần còn thiếu** (bạn không cần cài tay bất kỳ thứ gì):
 - **FFmpeg & FFprobe** (bản GPL shared, hỗ trợ cả `h264_nvenc` và `libx264`)
@@ -33,7 +33,7 @@ python desktop_app.py
 
 ## Tự đóng gói bộ cài Setup (`.exe`)
 Cài [Inno Setup 6](https://jrsoftware.org/isinfo.php), sau đó chạy `build_exe.bat`.
-Bộ cài sẽ được xuất tại `dist/TikTokLyricStudio-Setup-1.2.1.exe`.
+Bộ cài sẽ được xuất tại `dist/TikTokLyricStudio-Setup-1.2.2.exe`.
 
 ## GitHub Actions
 Đẩy tag `v*` (hoặc bấm **Run workflow** trong tab Actions) để GitHub tự build PyInstaller, biên dịch Inno Setup và xuất artifact `TikTokLyricStudio-Setup-*.exe`.
