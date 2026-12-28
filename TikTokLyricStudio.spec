@@ -22,7 +22,7 @@ hiddenimports = [
     "lyric_aligner",
 ]
 
-for pkg in ("webview", "pystray", "yt_dlp", "syncedlyrics", "faster_whisper", "ctranslate2", "tokenizers"):
+for pkg in ("webview", "pystray", "yt_dlp", "yt_dlp_ejs", "syncedlyrics", "faster_whisper", "ctranslate2", "tokenizers"):
     p_datas, p_bins, p_hidden = collect_all(pkg)
     datas += p_datas
     binaries += p_bins
