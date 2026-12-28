@@ -1,0 +1,1024 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TikTok Lyric Studio</title>
+  <link rel="icon" type="image/png" href="/assets/logo.png" />
+  <style>
+    :root {
+      --bg: #0b0c10;
+      --bg-card: rgba(21, 23, 30, 0.84);
+      --border: rgba(255, 255, 255, 0.08);
+      --border-strong: rgba(255, 255, 255, 0.16);
+      --text: #f5f7fb;
+      --muted: #98a2b3;
+      --ok: #34d399;
+      --err: #fb7185;
+      --brand: #ff4d6d;
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+      background:
+        radial-gradient(1100px 560px at 12% -10%, rgba(255, 77, 109, 0.13), transparent 60%),
+        radial-gradient(900px 560px at 92% 8%, rgba(99, 102, 241, 0.12), transparent 60%),
+        var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+    }
+
+    .wrap {
+      max-width: 1260px;
+      margin: 0 auto;
+      padding: 28px 24px 48px;
+    }
+
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+      margin-bottom: 22px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 13px;
+    }
+    .logo {
+      width: 42px; height: 42px; border-radius: 12px;
+      object-fit: cover;
+      box-shadow: 0 8px 22px rgba(152, 74, 245, 0.28);
+    }
+    .out-path-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 8px 11px;
+      margin-bottom: 12px;
+      border-radius: 10px;
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid var(--border);
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .out-path-text {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-family: ui-monospace, Consolas, monospace;
+    }
+    .qr-box {
+      text-align: center;
+      padding: 12px 6px 4px;
+    }
+    .qr-box img {
+      width: 248px;
+      height: 248px;
+      border-radius: 16px;
+      background: #fff;
+      padding: 10px;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+    }
+    .qr-url {
+      margin-top: 12px;
+      font-size: 12px;
+      color: var(--muted);
+      word-break: break-all;
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 8px 10px;
+    }
+    .btn-qr {
+      background: rgba(168, 85, 247, 0.14);
+      border: 1px solid rgba(168, 85, 247, 0.32);
+      color: #d8b4fe;
+    }
+    .btn-qr:hover {
+      background: rgba(168, 85, 247, 0.24);
+      color: #fff;
+    }
+    h1 { margin: 0; font-size: 20px; font-weight: 700; letter-spacing: -0.02em; }
+
+    .grid {
+      display: grid;
+      grid-template-columns: 1.04fr 0.96fr;
+      gap: 18px;
+      align-items: start;
+    }
+    @media (max-width: 960px) {
+      .grid { grid-template-columns: 1fr; }
+    }
+
+    .card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 20px;
+      backdrop-filter: blur(18px);
+      box-shadow: 0 18px 44px rgba(0, 0, 0, 0.32);
+    }
+
+    .tabs {
+      display: flex;
+      gap: 5px;
+      background: rgba(255, 255, 255, 0.045);
+      padding: 4px;
+      border-radius: 12px;
+      margin-bottom: 18px;
+    }
+    .tab {
+      flex: 1;
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      padding: 9px 12px;
+      border-radius: 9px;
+      font-size: 13.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: 0.16s;
+    }
+    .tab.active {
+      background: rgba(255, 255, 255, 0.12);
+      color: #fff;
+    }
+
+    label {
+      display: block;
+      font-size: 12.5px;
+      color: var(--muted);
+      margin-bottom: 6px;
+      font-weight: 500;
+    }
+    textarea, input[type="text"], input[type="number"], select {
+      width: 100%;
+      background: rgba(9, 10, 15, 0.68);
+      border: 1px solid var(--border);
+      border-radius: 11px;
+      color: #fff;
+      padding: 11px 13px;
+      font-family: inherit;
+      font-size: 13.5px;
+      outline: none;
+      transition: 0.15s;
+    }
+    textarea:focus, input:focus, select:focus {
+      border-color: rgba(255, 255, 255, 0.36);
+      background: rgba(13, 15, 22, 0.9);
+    }
+    textarea {
+      min-height: 148px;
+      resize: vertical;
+      line-height: 1.55;
+    }
+    select option { background: #14161e; color: #fff; }
+
+    .settings-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 10px;
+      margin-top: 14px;
+    }
+    @media (max-width: 640px) {
+      .settings-grid { grid-template-columns: repeat(2, 1fr); }
+    }
+
+    .row-option {
+      display: grid;
+      grid-template-columns: auto 1fr;
+      gap: 12px;
+      align-items: center;
+      margin-top: 12px;
+      padding: 10px 13px;
+      border-radius: 11px;
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid var(--border);
+    }
+    .row-option-clean {
+      margin-top: 10px;
+      padding: 10px 13px;
+      border-radius: 11px;
+      background: rgba(52, 211, 153, 0.055);
+      border: 1px solid rgba(52, 211, 153, 0.18);
+    }
+    .check-label {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin: 0;
+      color: var(--text);
+      font-size: 13px;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    input[type="checkbox"] {
+      width: 16px;
+      height: 16px;
+      accent-color: var(--brand);
+      cursor: pointer;
+    }
+
+    .btn {
+      border: 0;
+      border-radius: 11px;
+      padding: 11px 16px;
+      font-size: 13.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: 0.16s;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+    }
+    .btn-primary {
+      width: 100%;
+      margin-top: 16px;
+      background: linear-gradient(135deg, #ff4d6d, #e11d48);
+      color: #fff;
+      font-size: 14.5px;
+      padding: 13px;
+      box-shadow: 0 10px 24px rgba(225, 29, 72, 0.26);
+    }
+    .btn-primary:hover { filter: brightness(1.07); transform: translateY(-1px); }
+    .btn-primary:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
+
+    .btn-ghost {
+      background: rgba(255, 255, 255, 0.07);
+      border: 1px solid var(--border);
+      color: #fff;
+      padding: 8px 13px;
+      font-size: 13px;
+    }
+    .btn-ghost:hover { background: rgba(255, 255, 255, 0.13); }
+    .btn-sm { padding: 6px 10px; font-size: 12px; border-radius: 8px; }
+    .btn-icon {
+      padding: 6px 8px;
+      font-size: 12px;
+      border-radius: 8px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--muted);
+    }
+    .btn-icon:hover {
+      background: rgba(251, 113, 133, 0.14);
+      border-color: rgba(251, 113, 133, 0.35);
+      color: var(--err);
+    }
+    .btn-danger-ghost:hover {
+      background: rgba(251, 113, 133, 0.14);
+      border-color: rgba(251, 113, 133, 0.35);
+      color: var(--err);
+    }
+    .history-toggle {
+      cursor: pointer;
+      user-select: none;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      width: 100%;
+    }
+    .history-toggle:hover .history-label { color: #fff; }
+    .history-arrow {
+      display: inline-block;
+      transition: transform 0.18s ease;
+      color: var(--muted);
+      font-size: 12px;
+      margin-right: 6px;
+    }
+    .history-arrow.open { transform: rotate(90deg); }
+    .history-item { opacity: 0.88; }
+    .history-item:hover { opacity: 1; }
+
+    .section-title {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin: 0 0 13px;
+      font-size: 14.5px;
+      font-weight: 700;
+    }
+
+    .job-item, .out-item {
+      background: rgba(255, 255, 255, 0.035);
+      border: 1px solid var(--border);
+      border-radius: 13px;
+      padding: 12px 14px;
+      margin-bottom: 9px;
+    }
+    .job-item:last-child, .out-item:last-child { margin-bottom: 0; }
+    .job-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 5px;
+    }
+    .job-title { font-weight: 600; font-size: 13.5px; line-height: 1.35; }
+    .badge {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 3px 9px;
+      border-radius: 999px;
+      white-space: nowrap;
+    }
+    .b-queued { background: rgba(148, 163, 184, 0.16); color: #cbd5e1; }
+    .b-running { background: rgba(56, 189, 248, 0.16); color: #38bdf8; }
+    .b-done { background: rgba(52, 211, 153, 0.16); color: #34d399; }
+    .b-error { background: rgba(251, 113, 133, 0.16); color: #fb7185; }
+
+    .bar-bg {
+      height: 5px;
+      border-radius: 99px;
+      background: rgba(255, 255, 255, 0.08);
+      overflow: hidden;
+      margin-top: 8px;
+    }
+    .bar-fill {
+      height: 100%;
+      background: linear-gradient(90deg, #ff4d6d, #8b5cf6);
+      border-radius: 99px;
+      transition: width 0.25s ease;
+    }
+    .job-step { font-size: 12px; color: var(--muted); }
+    .job-err { font-size: 12px; color: var(--err); margin-top: 6px; line-height: 1.4; }
+
+    .clips-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 9px; }
+    .empty { color: var(--muted); font-size: 13px; text-align: center; padding: 16px 8px; }
+    .hint { font-size: 12px; color: var(--muted); margin-top: 6px; }
+
+    .lyric-box {
+      max-height: 230px;
+      overflow-y: auto;
+      background: rgba(9, 10, 15, 0.65);
+      border: 1px solid var(--border);
+      border-radius: 11px;
+      padding: 8px 10px;
+      margin-top: 11px;
+      font-size: 13px;
+    }
+    .lyric-line {
+      display: flex;
+      gap: 10px;
+      padding: 4px 6px;
+      border-radius: 7px;
+      cursor: pointer;
+    }
+    .lyric-line:hover { background: rgba(255, 255, 255, 0.07); }
+    .lyric-ts { color: #38bdf8; font-variant-numeric: tabular-nums; min-width: 46px; font-weight: 600; }
+    .seg-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr auto;
+      gap: 8px;
+      align-items: center;
+      margin-top: 7px;
+    }
+
+    .modal {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.8);
+      backdrop-filter: blur(8px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 99;
+      padding: 20px;
+    }
+    .modal.show { display: flex; }
+    .modal-inner {
+      width: min(980px, 96vw);
+      background: #14161e;
+      border: 1px solid var(--border-strong);
+      border-radius: 18px;
+      padding: 15px;
+    }
+    .modal-inner video {
+      width: 100%;
+      border-radius: 11px;
+      background: #000;
+      max-height: 75vh;
+    }
+
+    .toast {
+      position: fixed;
+      bottom: 22px;
+      right: 22px;
+      background: #1e2230;
+      color: #fff;
+      border: 1px solid var(--border-strong);
+      padding: 10px 15px;
+      border-radius: 11px;
+      font-size: 13px;
+      display: none;
+      z-index: 120;
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
+    }
+    .toast.show { display: block; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div class="brand">
+        <img class="logo" src="/assets/logo.png" alt="Logo" />
+        <h1>TikTok Lyric Studio</h1>
+      </div>
+      <button class="btn btn-ghost" onclick="openFolder('')">Mở thư mục thành phẩm</button>
+    </header>
+
+    <div class="grid">
+      <div class="card">
+        <div class="tabs">
+          <button class="tab active" id="tab-auto" onclick="switchTab('auto')">Chạy Tự Động</button>
+          <button class="tab" id="tab-manual" onclick="switchTab('manual')">Chọn Đoạn Thủ Công</button>
+        </div>
+
+        <div id="panel-auto">
+          <label for="raw-text">Link YouTube / Playlist hoặc tên bài hát (mỗi dòng 1 mục):</label>
+          <textarea id="raw-text" placeholder="Mười Năm - Đen&#10;https://www.youtube.com/watch?v=...&#10;https://music.youtube.com/playlist?list=..."></textarea>
+
+          <div class="settings-grid">
+            <div>
+              <label for="clip-count">Số clip / bài</label>
+              <input type="number" id="clip-count" min="1" max="5" value="3" />
+            </div>
+            <div>
+              <label for="min-sec">Tối thiểu (s)</label>
+              <input type="number" id="min-sec" min="15" max="60" value="30" />
+            </div>
+            <div>
+              <label for="max-sec">Tối đa (s)</label>
+              <input type="number" id="max-sec" min="20" max="90" value="45" />
+            </div>
+            <div>
+              <label for="lyric-style">Kiểu chạy lời</label>
+              <select id="lyric-style">
+                <option value="karaoke">Từng chữ</option>
+                <option value="line">Trọn câu</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="row-option">
+            <label class="check-label">
+              <input type="checkbox" id="wm-enabled" />
+              Watermark
+            </label>
+            <input type="text" id="wm-text" placeholder="@tenkenh" />
+          </div>
+
+          <div class="row-option-clean">
+            <label class="check-label">
+              <input type="checkbox" id="prefer-album" checked />
+              Tự chuyển link MV sang bản Audio chuẩn để khớp lời
+            </label>
+          </div>
+
+          <button class="btn btn-primary" id="btn-start" onclick="submitBatch()">Bắt đầu Render Ngầm</button>
+        </div>
+
+        <div id="panel-manual" style="display:none;">
+          <label for="manual-query">Tên bài hát hoặc link YouTube:</label>
+          <div style="display:flex; gap:10px;">
+            <input type="text" id="manual-query" placeholder="Mười Năm - Đen" />
+            <button class="btn btn-ghost" style="white-space:nowrap;" id="btn-load-preview" onclick="loadPreview()">Tải lời & gợi ý</button>
+          </div>
+          <div id="preview-status" class="hint"></div>
+
+          <div id="preview-body" style="display:none; margin-top:14px;">
+            <div style="font-weight:700; font-size:14.5px;" id="pv-title"></div>
+            <div class="hint" id="pv-meta"></div>
+
+            <div id="pv-lrc-fallback" style="display:none; margin-top:10px;">
+              <label for="pv-custom-lrc">Dán nội dung .LRC:</label>
+              <textarea id="pv-custom-lrc" style="min-height:105px;" placeholder="[00:12.00] Câu hát đầu tiên..."></textarea>
+            </div>
+
+            <div style="margin-top:13px; font-size:13px; font-weight:600; display:flex; justify-content:space-between; align-items:center;">
+              <span>Đoạn cắt (giây)</span>
+              <button class="btn btn-ghost btn-sm" onclick="addSegmentRow()">+ Thêm đoạn</button>
+            </div>
+            <div id="seg-list"></div>
+
+            <div style="margin-top:11px; display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+              <label for="pv-offset" style="margin:0;">Chỉnh lệch lời (s):</label>
+              <input type="number" id="pv-offset" step="0.1" value="0" style="width:96px; padding:7px 10px;" />
+              <span class="hint" style="margin:0;">(+ lùi lại, − đẩy sớm)</span>
+            </div>
+
+            <div class="lyric-box" id="lyric-box"></div>
+            <button class="btn btn-primary" onclick="submitManualRender()">Render các đoạn đã chọn</button>
+          </div>
+        </div>
+      </div>
+
+      <div style="display:flex; flex-direction:column; gap:18px;">
+        <div class="card">
+          <div class="section-title">
+            <span>Hàng đợi xử lý</span>
+            <span class="hint" style="margin:0;" id="jobs-count">0 tác vụ</span>
+          </div>
+          <div id="jobs-list"><div class="empty">Chưa có tác vụ nào.</div></div>
+        </div>
+
+        <div class="card">
+          <div class="section-title">
+            <span>Video thành phẩm</span>
+            <div style="display:flex; gap:6px;">
+              <button class="btn btn-ghost btn-sm btn-danger-ghost" id="btn-archive-all" style="display:none;" onclick="archiveAllOutputs()" title="Chuyển tất cả xuống Lịch sử (không xóa file)">Dọn hết</button>
+              <button class="btn btn-ghost btn-sm" onclick="refreshOutputs()">Làm mới</button>
+            </div>
+          </div>
+          <div class="out-path-bar">
+            <span class="out-path-text" id="out-path-display" title="">Đang tải đường dẫn...</span>
+            <button class="btn btn-ghost btn-sm" style="white-space:nowrap; flex-shrink:0;" onclick="pickOutputDir()">Đổi thư mục</button>
+          </div>
+          <div id="outputs-list"><div class="empty">Đang tải...</div></div>
+        </div>
+
+        <div class="card">
+          <div class="history-toggle" onclick="toggleHistory()">
+            <div style="display:flex; align-items:center; font-size:14px; font-weight:700;">
+              <span class="history-arrow" id="history-arrow">▸</span>
+              <span class="history-label" id="history-title">Lịch sử (0)</span>
+            </div>
+            <button class="btn btn-ghost btn-sm" id="btn-restore-all" style="display:none;" onclick="event.stopPropagation(); restoreAllOutputs()">Khôi phục tất cả</button>
+          </div>
+          <div id="history-body" style="display:none; margin-top:12px;">
+            <div id="history-list"><div class="empty">Chưa có mục nào trong lịch sử.</div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal" id="video-modal" onclick="if(event.target===this) closeModal()">
+    <div class="modal-inner">
+      <div class="section-title" style="margin-bottom:10px;">
+        <span id="modal-title">Xem thử</span>
+        <button class="btn btn-ghost btn-sm" onclick="closeModal()">Đóng</button>
+      </div>
+      <video id="modal-video" controls autoplay></video>
+    </div>
+  </div>
+
+  <div class="modal" id="qr-modal" onclick="if(event.target===this) closeQrModal()">
+    <div class="modal-inner" style="width:min(420px, 94vw);">
+      <div class="section-title" style="margin-bottom:6px;">
+        <span id="qr-title">Tải về điện thoại</span>
+        <button class="btn btn-ghost btn-sm" onclick="closeQrModal()">Đóng</button>
+      </div>
+      <div class="qr-box">
+        <img id="qr-img" src="" alt="QR Code" />
+        <div class="hint" style="margin-top:10px;">Quét bằng Camera điện thoại (cùng Wi-Fi) để tải file <b>.mp4 gốc không nén</b> kèm caption.</div>
+        <div class="qr-url" id="qr-url"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    let currentPreview = null;
+    let manualSegments = [];
+    let outputsCache = [];
+    let historyCache = [];
+    let historyOpen = false;
+
+    const TRASH_SVG = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>`;
+
+    function toggleHistory() {
+      historyOpen = !historyOpen;
+      document.getElementById('history-body').style.display = historyOpen ? '' : 'none';
+      document.getElementById('history-arrow').classList.toggle('open', historyOpen);
+    }
+
+    function toast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.add('show');
+      clearTimeout(window._t);
+      window._t = setTimeout(() => el.classList.remove('show'), 2600);
+    }
+
+    function switchTab(name) {
+      document.getElementById('tab-auto').classList.toggle('active', name === 'auto');
+      document.getElementById('tab-manual').classList.toggle('active', name === 'manual');
+      document.getElementById('panel-auto').style.display = name === 'auto' ? '' : 'none';
+      document.getElementById('panel-manual').style.display = name === 'manual' ? '' : 'none';
+    }
+
+    function fmtTime(sec) {
+      const s = Math.max(0, Math.round(sec));
+      return `${String(Math.floor(s/60)).padStart(2,'0')}:${String(s%60).padStart(2,'0')}`;
+    }
+
+    async function loadConfig() {
+      try {
+        const r = await fetch('/api/config');
+        const c = await r.json();
+        if (c.output_dir) {
+          const pd = document.getElementById('out-path-display');
+          pd.textContent = c.output_dir;
+          pd.title = c.output_dir;
+        }
+        document.getElementById('clip-count').value = c.clip_count ?? 3;
+        document.getElementById('min-sec').value = c.min_clip_sec ?? 30;
+        document.getElementById('max-sec').value = c.max_clip_sec ?? 45;
+        document.getElementById('lyric-style').value = c.lyric_style || 'karaoke';
+        document.getElementById('wm-enabled').checked = !!c.watermark_enabled;
+        document.getElementById('wm-text').value = c.watermark_text || '';
+        document.getElementById('prefer-album').checked = c.prefer_album_audio !== false;
+      } catch {}
+    }
+
+    async function submitBatch() {
+      const raw_text = document.getElementById('raw-text').value.trim();
+      if (!raw_text) return toast('Hãy nhập ít nhất 1 bài hát hoặc link!');
+      const btn = document.getElementById('btn-start');
+      btn.disabled = true;
+      try {
+        const minS = parseInt(document.getElementById('min-sec').value || '30', 10);
+        const maxS = parseInt(document.getElementById('max-sec').value || '45', 10);
+        const body = {
+          raw_text,
+          clip_count: parseInt(document.getElementById('clip-count').value || '3', 10),
+          min_clip_sec: minS,
+          max_clip_sec: maxS,
+          target_clip_sec: Math.round((minS + maxS) / 2),
+          lyric_style: document.getElementById('lyric-style').value,
+          watermark_enabled: document.getElementById('wm-enabled').checked,
+          watermark_text: document.getElementById('wm-text').value.trim(),
+          prefer_album_audio: document.getElementById('prefer-album').checked,
+        };
+        const r = await fetch('/api/jobs/batch', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        });
+        const data = await r.json();
+        if (!r.ok) throw new Error(data.detail || 'Có lỗi xảy ra');
+        toast(`Đã thêm ${data.count} bài vào hàng đợi!`);
+        document.getElementById('raw-text').value = '';
+        refreshJobs();
+      } catch (e) {
+        toast('Lỗi: ' + e.message);
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    async function loadPreview() {
+      const query = document.getElementById('manual-query').value.trim();
+      if (!query) return toast('Nhập tên bài hoặc link YouTube trước nhé!');
+      const status = document.getElementById('preview-status');
+      const btn = document.getElementById('btn-load-preview');
+      btn.disabled = true;
+      status.textContent = 'Đang tải...';
+      try {
+        const r = await fetch('/api/preview/prepare', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ query }),
+        });
+        const d = await r.json();
+        if (!r.ok) throw new Error(d.detail || 'Lỗi tải dữ liệu');
+        currentPreview = d;
+        document.getElementById('preview-body').style.display = '';
+        document.getElementById('pv-title').textContent = `${d.title}${d.artist ? ' — ' + d.artist : ''}`;
+        document.getElementById('pv-meta').textContent = `${fmtTime(d.duration_sec)} • Lời: ${d.has_synced ? d.lyrics_source : 'Chưa có'}`;
+        document.getElementById('pv-lrc-fallback').style.display = d.has_synced ? 'none' : '';
+        manualSegments = (d.suggestions || []).map(s => ({ start: s.start, end: s.end }));
+        if (!manualSegments.length) manualSegments = [{ start: 30, end: Math.min(d.duration_sec || 68, 68) }];
+        renderSegmentRows();
+        const box = document.getElementById('lyric-box');
+        box.innerHTML = (d.lines || []).map(ln =>
+          `<div class="lyric-line" onclick="setLastSegStart(${ln.start})"><span class="lyric-ts">${fmtTime(ln.start)}</span><span>${esc(ln.text)}</span></div>`
+        ).join('') || '<div class="empty">Chưa có lời đồng bộ.</div>';
+        status.textContent = '';
+      } catch (e) {
+        status.textContent = 'Lỗi: ' + e.message;
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    function renderSegmentRows() {
+      const el = document.getElementById('seg-list');
+      el.innerHTML = manualSegments.map((seg, i) => `
+        <div class="seg-row">
+          <input type="number" step="0.5" value="${seg.start}" onchange="manualSegments[${i}].start=parseFloat(this.value||0)" />
+          <input type="number" step="0.5" value="${seg.end}" onchange="manualSegments[${i}].end=parseFloat(this.value||0)" />
+          <button class="btn btn-ghost btn-sm" onclick="manualSegments.splice(${i},1);renderSegmentRows()">Xóa</button>
+        </div>
+      `).join('');
+    }
+    function addSegmentRow() {
+      manualSegments.push({ start: 60, end: 98 });
+      renderSegmentRows();
+    }
+    function setLastSegStart(sec) {
+      if (!manualSegments.length) manualSegments.push({ start: sec, end: sec + 38 });
+      else {
+        const last = manualSegments[manualSegments.length - 1];
+        last.start = sec;
+        last.end = Math.min(currentPreview?.duration_sec || sec + 38, +(sec + 38).toFixed(1));
+      }
+      renderSegmentRows();
+      toast(`Đã đặt mốc: ${fmtTime(sec)}`);
+    }
+
+    async function submitManualRender() {
+      if (!currentPreview) return;
+      const body = {
+        track_id: currentPreview.track_id,
+        segments: manualSegments.filter(s => s.end > s.start + 1),
+        custom_lrc: document.getElementById('pv-custom-lrc').value || '',
+        lyric_style: document.getElementById('lyric-style').value,
+        watermark_enabled: document.getElementById('wm-enabled').checked,
+        watermark_text: document.getElementById('wm-text').value.trim(),
+        lyrics_offset_sec: parseFloat(document.getElementById('pv-offset').value || '0'),
+      };
+      const r = await fetch('/api/preview/render', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      const d = await r.json();
+      if (!r.ok) return toast('Lỗi: ' + (d.detail || 'Không gửi được lệnh render'));
+      toast('Đã đưa vào hàng đợi!');
+      refreshJobs();
+    }
+
+    function esc(s) {
+      return String(s || '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+    }
+
+    let lastDoneCount = 0;
+    async function refreshJobs() {
+      try {
+        const r = await fetch('/api/jobs');
+        const d = await r.json();
+        const jobs = d.jobs || [];
+        document.getElementById('jobs-count').textContent = `${jobs.length} tác vụ`;
+        const el = document.getElementById('jobs-list');
+        if (!jobs.length) {
+          el.innerHTML = '<div class="empty">Chưa có tác vụ nào.</div>';
+          return;
+        }
+        const doneCount = jobs.filter(j => j.status === 'done').length;
+        if (doneCount !== lastDoneCount) {
+          lastDoneCount = doneCount;
+          refreshOutputs();
+        }
+        const labelMap = { queued: 'Đang chờ', running: 'Đang xử lý', done: 'Hoàn tất', error: 'Lỗi' };
+        el.innerHTML = jobs.slice(0, 12).map(j => `
+          <div class="job-item">
+            <div class="job-top">
+              <div class="job-title">${esc(j.title)}${j.artist ? ' — ' + esc(j.artist) : ''}</div>
+              <span class="badge b-${j.status}">${labelMap[j.status] || j.status}</span>
+            </div>
+            <div class="job-step">${esc(j.step)} (${Math.round(j.progress || 0)}%)</div>
+            <div class="bar-bg"><div class="bar-fill" style="width:${Math.min(100, Math.max(0, j.progress || 0))}%"></div></div>
+            ${j.error ? `<div class="job-err">${esc(j.error)}</div>` : ''}
+          </div>
+        `).join('');
+      } catch {}
+    }
+
+    async function refreshOutputs() {
+      try {
+        const r = await fetch('/api/outputs');
+        const d = await r.json();
+        outputsCache = d.items || [];
+        historyCache = d.history || [];
+        if (d.output_dir) {
+          const pd = document.getElementById('out-path-display');
+          pd.textContent = d.output_dir;
+          pd.title = d.output_dir;
+        }
+
+        const btnArchiveAll = document.getElementById('btn-archive-all');
+        btnArchiveAll.style.display = outputsCache.length > 0 ? '' : 'none';
+
+        const el = document.getElementById('outputs-list');
+        if (!outputsCache.length) {
+          el.innerHTML = '<div class="empty">Gọn gàng rồi! Các bài đã dọn nằm ở mục Lịch sử bên dưới.</div>';
+        } else {
+          el.innerHTML = outputsCache.map((it, idx) => `
+            <div class="out-item">
+              <div class="job-top">
+                <div class="job-title">${esc(it.folder)}</div>
+                <div style="display:flex; gap:6px; flex-shrink:0; align-items:center;">
+                  ${it.has_caption ? `<button class="btn btn-ghost btn-sm" onclick="copyCaption('outputs',${idx})">Copy Caption</button>` : ''}
+                  <button class="btn btn-ghost btn-sm" onclick="openFolderByIdx('outputs',${idx})">Mở thư mục</button>
+                  <button class="btn btn-ghost btn-icon" onclick="archiveOutputByIdx(${idx})" title="Chuyển xuống Lịch sử (không xóa file)">${TRASH_SVG}</button>
+                </div>
+              </div>
+              <div class="clips-row">
+                ${it.clips.map((c, cIdx) => `
+                  <button class="btn btn-ghost btn-sm" onclick="playVideoByIdx('outputs',${idx},${cIdx})">▶ ${esc(c)}</button>
+                  <button class="btn btn-qr btn-sm" onclick="showQrByIdx('outputs',${idx},${cIdx})" title="Quét QR tải file gốc về điện thoại qua Wi-Fi">QR</button>
+                `).join('')}
+              </div>
+            </div>
+          `).join('');
+        }
+
+        document.getElementById('history-title').textContent = `Lịch sử (${historyCache.length})`;
+        document.getElementById('btn-restore-all').style.display = historyCache.length > 0 ? '' : 'none';
+
+        const hEl = document.getElementById('history-list');
+        if (!historyCache.length) {
+          hEl.innerHTML = '<div class="empty">Chưa có mục nào trong lịch sử.</div>';
+        } else {
+          hEl.innerHTML = historyCache.map((it, idx) => `
+            <div class="out-item history-item">
+              <div class="job-top">
+                <div class="job-title">${esc(it.folder)}</div>
+                <div style="display:flex; gap:6px; flex-shrink:0; align-items:center;">
+                  <button class="btn btn-ghost btn-sm" onclick="restoreOutputByIdx(${idx})">Khôi phục</button>
+                  <button class="btn btn-ghost btn-icon" onclick="recycleOutputByIdx(${idx})" title="Xóa thư mục vào Thùng rác Windows">${TRASH_SVG}</button>
+                </div>
+              </div>
+              <div class="clips-row">
+                ${it.clips.map((c, cIdx) => `
+                  <button class="btn btn-ghost btn-sm" onclick="playVideoByIdx('history',${idx},${cIdx})">▶ ${esc(c)}</button>
+                  <button class="btn btn-qr btn-sm" onclick="showQrByIdx('history',${idx},${cIdx})" title="Quét QR tải file gốc về điện thoại qua Wi-Fi">QR</button>
+                `).join('')}
+                ${it.has_caption ? `<button class="btn btn-ghost btn-sm" onclick="copyCaption('history',${idx})">Copy Caption</button>` : ''}
+                <button class="btn btn-ghost btn-sm" onclick="openFolderByIdx('history',${idx})">Mở thư mục</button>
+              </div>
+            </div>
+          `).join('');
+        }
+      } catch {}
+    }
+
+    function openFolderByIdx(src, idx) {
+      const it = (src === 'history' ? historyCache : outputsCache)[idx];
+      if (it) openFolder(it.folder);
+    }
+
+    function playVideoByIdx(src, idx, cIdx) {
+      const it = (src === 'history' ? historyCache : outputsCache)[idx];
+      if (!it || !it.clips[cIdx]) return;
+      const c = it.clips[cIdx];
+      playVideo(encodeURIComponent(it.folder), encodeURIComponent(c), `${it.folder} • ${c}`);
+    }
+
+    function archiveOutputByIdx(idx) {
+      const it = outputsCache[idx];
+      if (it) archiveOutput(it.folder);
+    }
+
+    function restoreOutputByIdx(idx) {
+      const it = historyCache[idx];
+      if (it) restoreOutput(it.folder);
+    }
+
+    function recycleOutputByIdx(idx) {
+      const it = historyCache[idx];
+      if (it) recycleOutput(it.folder);
+    }
+
+    async function pickOutputDir() {
+      const r = await fetch('/api/pick-output-dir', { method: 'POST' });
+      const d = await r.json().catch(() => ({}));
+      if (d.ok && d.output_dir) {
+        const pd = document.getElementById('out-path-display');
+        pd.textContent = d.output_dir;
+        pd.title = d.output_dir;
+        toast('Đã đổi thư mục lưu thành phẩm!');
+        refreshOutputs();
+      }
+    }
+
+    async function showQrByIdx(src, idx, cIdx) {
+      const it = (src === 'history' ? historyCache : outputsCache)[idx];
+      if (!it || !it.clips[cIdx]) return;
+      const c = it.clips[cIdx];
+      const r = await fetch(`/api/qr-info/${encodeURIComponent(it.folder)}/${encodeURIComponent(c)}`);
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok || !d.qr_data_url) return toast('Không tạo được mã QR.');
+      document.getElementById('qr-title').textContent = `${c} (${d.size_mb} MB)`;
+      document.getElementById('qr-img').src = d.qr_data_url;
+      document.getElementById('qr-url').textContent = d.url;
+      document.getElementById('qr-modal').classList.add('show');
+    }
+
+    function closeQrModal() {
+      document.getElementById('qr-modal').classList.remove('show');
+      document.getElementById('qr-img').src = '';
+    }
+
+    function copyCaption(src, idx) {
+      const list = src === 'history' ? historyCache : outputsCache;
+      const cap = list[idx]?.caption || '';
+      if (!cap) return toast('Không có nội dung caption.');
+      navigator.clipboard.writeText(cap).then(() => toast('Đã copy caption + hashtag!')).catch(() => toast('Không copy được.'));
+    }
+
+    async function archiveOutput(folderName) {
+      const r = await fetch('/api/outputs/archive', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ folder_name: folderName }),
+      });
+      if (r.ok) {
+        toast('Đã chuyển xuống Lịch sử (file trên máy vẫn giữ nguyên)');
+        refreshOutputs();
+      } else {
+        toast('Không chuyển được xuống Lịch sử.');
+      }
+    }
+
+    async function archiveAllOutputs() {
+      const r = await fetch('/api/outputs/archive', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ archive_all: true }),
+      });
+      if (r.ok) {
+        toast('Đã dọn tất cả xuống Lịch sử (file trên máy vẫn giữ nguyên)');
+        refreshOutputs();
+      }
+    }
+
+    async function restoreOutput(folderName) {
+      const r = await fetch('/api/outputs/restore', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ folder_name: folderName }),
+      });
+      if (r.ok) {
+        toast('Đã khôi phục lên Video thành phẩm');
+        refreshOutputs();
+      }
+    }
+
+    async function restoreAllOutputs() {
+      const r = await fetch('/api/outputs/restore', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ restore_all: true }),
+      });
+      if (r.ok) {
+        toast('Đã khôi phục tất cả mục');
+        refreshOutputs();
+      }
+    }
+
+    async function recycleOutput(folderName) {
+      if (!confirm(`Đưa thư mục "${folderName}" vào Thùng rác Windows?\n(Bạn vẫn có thể lấy lại từ Recycle Bin nếu cần.)`)) return;
+      const r = await fetch('/api/outputs/recycle', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ folder_name: folderName }),
+      });
+      if (r.ok) {
+        toast('Đã đưa thư mục vào Thùng rác Windows');
+        refreshOutputs();
+      } else {
+        const d = await r.json().catch(() => ({}));
+        toast('Lỗi: ' + (d.detail || 'Không xóa được'));
+      }
+    }
+
+    async function openFolder(folderName) {
+      await fetch('/api/open-folder', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ folder_name: folderName || '' }),
+      });
+    }
+
+    function playVideo(folderEnc, fileEnc, title) {
+      document.getElementById('modal-title').textContent = title;
+      const vid = document.getElementById('modal-video');
+      vid.src = `/api/video/${folderEnc}/${fileEnc}`;
+      document.getElementById('video-modal').classList.add('show');
+    }
+
+    function closeModal() {
+      const vid = document.getElementById('modal-video');
+      vid.pause();
+      vid.src = '';
+      document.getElementById('video-modal').classList.remove('show');
+    }
+
+    loadConfig();
+    refreshJobs();
+    refreshOutputs();
+    setInterval(refreshJobs, 1000);
+  </script>
+</body>
+</html>
