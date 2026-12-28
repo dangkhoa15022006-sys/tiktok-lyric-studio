@@ -28,13 +28,23 @@ class TrackAssets:
 
 
 _NOISE_PATTERNS = [
-    r"\(\s*(official\s*)?(music\s*)?(video|m/v|mv|audio|lyric[s]?(\s*video)?|visualizer|hd|4k|hq|remaster(ed)?)\s*\)",
-    r"\[\s*(official\s*)?(music\s*)?(video|m/v|mv|audio|lyric[s]?(\s*video)?|visualizer|hd|4k|hq|remaster(ed)?|performance|live[^\]]*)\s*\]",
-    r"\|\s*(official\s*)?(music\s*)?(video|m/v|mv|audio|lyric[s]?(\s*video)?|visualizer|atsh|anh\s*trai\s*say\s*hi|our\s*song.*|performance|live.*).*$",
-    r"\s*-\s*(official\s*)?(music\s*)?(video|m/v|mv|audio|lyric[s]?(\s*video)?|visualizer).*$",
+    r"\(\s*(official\s*)?(music\s*|animation\s*)?(video|m/v|mv|audio|lyric[s]?(\s*video)?|visualizer|hd|4k|hq|remaster(ed)?)\s*\)",
+    r"\[\s*(official\s*)?(music\s*|animation\s*)?(video|m/v|mv|audio|lyric[s]?(\s*video)?|visualizer|hd|4k|hq|remaster(ed)?|performance|live[^\]]*)\s*\]",
+    r"\|\s*(official\s*)?(music\s*|animation\s*)?(video|m/v|mv|audio|lyric[s]?(\s*video)?|visualizer|atsh|anh\s*trai\s*say\s*hi|our\s*song.*|performance|live.*).*$",
+    r"\s*-\s*(official\s*)?(music\s*|animation\s*)?(video|m/v|mv|audio|lyric[s]?(\s*video)?|visualizer).*$",
     r"\(\s*lyrics?\s*\)",
     r"\[\s*lyrics?\s*\]",
 ]
+
+
+def _ytdlp_base_opts() -> dict:
+    return {
+        "quiet": True,
+        "no_warnings": True,
+        "js_runtimes": get_ytdlp_js_runtimes(),
+        "remote_components": ["ejs:github"],
+        "color": {"stderr": "no_color", "stdout": "no_color"},
+    }
 
 _CLICKBAIT_ARTIST_RE = re.compile(
     r"\s+(?:làm\s+[^,|]+\s*(?:khóc|rơi\s+nước\s+mắt|xúc\s+động)|gây\s+bão|bùng\s+nổ|tập\s*\d+|full\s*hd|vietsub).*$",
@@ -156,12 +166,9 @@ def expand_inputs(raw_lines: list[str]) -> list[dict]:
 
         if _is_url(line) and _is_playlist_url(line):
             ydl_opts = {
-                "quiet": True,
-                "no_warnings": True,
+                **_ytdlp_base_opts(),
                 "extract_flat": "in_playlist",
                 "skip_download": True,
-                "js_runtimes": get_ytdlp_js_runtimes(),
-                "color": {"stderr": "no_color", "stdout": "no_color"},
             }
             with yt_dlp.YoutubeDL(ydl_opts) as ydl:
                 info = ydl.extract_info(line, download=False)
@@ -353,11 +360,8 @@ def _find_album_audio_match(
     search_queries.append(f"ytsearch6:{clean_t} topic")
 
     ydl_opts = {
-        "quiet": True,
-        "no_warnings": True,
+        **_ytdlp_base_opts(),
         "skip_download": True,
-        "js_runtimes": get_ytdlp_js_runtimes(),
-        "color": {"stderr": "no_color", "stdout": "no_color"},
     }
 
     best_info = None
@@ -446,12 +450,9 @@ def download_track(
 
     # Lấy metadata trước để kiểm tra cache
     meta_opts = {
-        "quiet": True,
-        "no_warnings": True,
+        **_ytdlp_base_opts(),
         "noplaylist": True,
         "skip_download": True,
-        "js_runtimes": get_ytdlp_js_runtimes(),
-        "color": {"stderr": "no_color", "stdout": "no_color"},
     }
     with yt_dlp.YoutubeDL(meta_opts) as ydl:
         info = ydl.extract_info(query, download=False)
@@ -529,23 +530,21 @@ def download_track(
 
         strategies = [
             {
-                "format": "bestaudio[ext=webm]/bestaudio/best",
-                "js_runtimes": get_ytdlp_js_runtimes(),
+                "format": "bestaudio[ext=webm]/bestaudio[ext=m4a]/bestaudio/best",
                 "retries": 3,
                 "fragment_retries": 3,
                 "nocheckcertificate": True,
             },
             {
                 "format": "bestaudio/best",
-                "js_runtimes": get_ytdlp_js_runtimes(),
-                "extractor_args": {"youtube": {"player_client": ["web", "mweb"]}},
+                "extractor_args": {"youtube": {"player_client": ["web", "tv"]}},
                 "retries": 3,
                 "fragment_retries": 3,
                 "nocheckcertificate": True,
             },
             {
-                "format": "best[ext=mp4]/best",
-                "js_runtimes": get_ytdlp_js_runtimes(),
+                "format": "best/bestaudio*",
+                "extractor_args": {"youtube": {"player_client": ["android_vr", "web"]}},
                 "retries": 3,
                 "fragment_retries": 3,
                 "nocheckcertificate": True,
@@ -560,12 +559,10 @@ def download_track(
                 if pf.suffix.lower() not in (".jpg", ".jpeg", ".png", ".webp"):
                     pf.unlink(missing_ok=True)
             dl_opts = {
-                "quiet": True,
-                "no_warnings": True,
+                **_ytdlp_base_opts(),
                 "noplaylist": True,
                 "outtmpl": str(track_dir / "audio.%(ext)s"),
                 "progress_hooks": [_hook],
-                "color": {"stderr": "no_color", "stdout": "no_color"},
                 **extra,
             }
             try:
