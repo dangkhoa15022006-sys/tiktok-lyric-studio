@@ -344,8 +344,8 @@ def _compute_active_alpha(pr: PreRenderedLine, song_t: float, lyric_style: str =
         f_u16 = int(round(_ease_out_cubic(frac) * 256.0))
         return ((lit.astype(np.uint16) * f_u16 + dim.astype(np.uint16) * (256 - f_u16)) >> 8).astype(np.uint8)
 
-    # Karaoke word-sweep: cộng +0.14s reading lead cho lời Standard LRC để mắt thấy chữ sáng kịp đúng nhịp
-    sweep_t = song_t if pr.line.has_word_ts else (song_t + 0.14)
+    # Karaoke word-sweep: từ đã có mốc AI/word-level dùng lead siêu nhỏ +0.04s, lời Standard LRC dùng +0.10s
+    sweep_t = (song_t + 0.04) if pr.line.has_word_ts else (song_t + 0.10)
     out = dim.copy()
     w = pr.box_w
     soft_px = 34.0
@@ -565,7 +565,8 @@ def render_lyric_clip(
                 active_idx = -1
                 if pr_lines:
                     for i, pr in enumerate(pr_lines):
-                        if pr.line.start <= song_t + 0.14:
+                        lead = 0.06 if pr.line.has_word_ts else 0.10
+                        if pr.line.start <= song_t + lead:
                             active_idx = i
                         else:
                             break
@@ -621,8 +622,15 @@ def render_lyric_clip(
                     touches_edge = (y_draw < TOP_FADE_END) or (y_draw + pr.box_h > BOT_FADE_START)
 
                     if i == active_idx and not in_intro_wait:
-                        act_arr = _compute_active_alpha(pr, song_t, lyric_style=lyric_style)
-                        mask_im = _apply_row_fade_mask(act_arr, y_draw, edge_u16) if touches_edge else Image.fromarray(act_arr, mode="L")
+                        in_interlude = (
+                            song_t > pr.line.end + 1.5
+                            and (i + 1 >= len(pr_lines) or pr_lines[i + 1].line.start - song_t > 1.8)
+                        )
+                        if in_interlude:
+                            mask_im = _apply_row_fade_mask(pr.blur_arrays["past"], y_draw, edge_u16) if touches_edge else pr.blur_alphas["past"]
+                        else:
+                            act_arr = _compute_active_alpha(pr, song_t, lyric_style=lyric_style)
+                            mask_im = _apply_row_fade_mask(act_arr, y_draw, edge_u16) if touches_edge else Image.fromarray(act_arr, mode="L")
                         frame_pil.paste((255, 255, 255), (x_draw, y_draw), mask_im)
                     else:
                         dist = i - target_idx
