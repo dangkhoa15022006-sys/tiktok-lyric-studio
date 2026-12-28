@@ -12,6 +12,7 @@ import numpy as np
 from PIL import Image, ImageOps
 import yt_dlp
 
+from app_paths import get_ytdlp_js_runtimes
 from highlight_cutter import sanitize_filename
 
 
@@ -122,7 +123,7 @@ def expand_inputs(raw_lines: list[str]) -> list[dict]:
                 "no_warnings": True,
                 "extract_flat": "in_playlist",
                 "skip_download": True,
-                "js_runtimes": {"node": {}},
+                "js_runtimes": get_ytdlp_js_runtimes(),
                 "color": {"stderr": "no_color", "stdout": "no_color"},
             }
             with yt_dlp.YoutubeDL(ydl_opts) as ydl:
@@ -301,7 +302,7 @@ def _find_album_audio_match(
         "quiet": True,
         "no_warnings": True,
         "skip_download": True,
-        "js_runtimes": {"node": {}},
+        "js_runtimes": get_ytdlp_js_runtimes(),
         "color": {"stderr": "no_color", "stdout": "no_color"},
     }
 
@@ -388,7 +389,7 @@ def download_track(
         "no_warnings": True,
         "noplaylist": True,
         "skip_download": True,
-        "js_runtimes": {"node": {}},
+        "js_runtimes": get_ytdlp_js_runtimes(),
         "color": {"stderr": "no_color", "stdout": "no_color"},
     }
     with yt_dlp.YoutubeDL(meta_opts) as ydl:
@@ -468,14 +469,14 @@ def download_track(
         strategies = [
             {
                 "format": "bestaudio[ext=webm]/bestaudio/best",
-                "js_runtimes": {"node": {}},
+                "js_runtimes": get_ytdlp_js_runtimes(),
                 "retries": 3,
                 "fragment_retries": 3,
                 "nocheckcertificate": True,
             },
             {
                 "format": "bestaudio/best",
-                "js_runtimes": {"node": {}},
+                "js_runtimes": get_ytdlp_js_runtimes(),
                 "extractor_args": {"youtube": {"player_client": ["web", "mweb"]}},
                 "retries": 3,
                 "fragment_retries": 3,
@@ -483,7 +484,7 @@ def download_track(
             },
             {
                 "format": "best[ext=mp4]/best",
-                "js_runtimes": {"node": {}},
+                "js_runtimes": get_ytdlp_js_runtimes(),
                 "retries": 3,
                 "fragment_retries": 3,
                 "nocheckcertificate": True,
