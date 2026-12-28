@@ -87,6 +87,7 @@ class BatchRequest(BaseModel):
     watermark_enabled: Optional[bool] = False
     watermark_text: Optional[str] = ""
     prefer_album_audio: Optional[bool] = True
+    ai_align_enabled: Optional[bool] = True
     lyric_style: Optional[str] = "karaoke"
 
 
@@ -128,6 +129,7 @@ class ConfigUpdateRequest(BaseModel):
     watermark_text: Optional[str] = None
     fade_sec: Optional[float] = None
     nvenc_cq: Optional[int] = None
+    ai_align_enabled: Optional[bool] = None
     lyric_style: Optional[str] = None
 
 
@@ -224,6 +226,7 @@ def get_config():
         "watermark_enabled": cfg.get("watermark_enabled", False),
         "watermark_text": cfg.get("watermark_text", ""),
         "prefer_album_audio": cfg.get("prefer_album_audio", True),
+        "ai_align_enabled": cfg.get("ai_align_enabled", True),
         "lyric_style": cfg.get("lyric_style", "karaoke"),
     }
 
@@ -254,6 +257,7 @@ def create_batch_jobs(req: BatchRequest):
     cfg["watermark_enabled"] = bool(req.watermark_enabled)
     cfg["watermark_text"] = (req.watermark_text or "").strip()
     cfg["prefer_album_audio"] = True if req.prefer_album_audio is None else bool(req.prefer_album_audio)
+    cfg["ai_align_enabled"] = True if req.ai_align_enabled is None else bool(req.ai_align_enabled)
     cfg["lyric_style"] = req.lyric_style if req.lyric_style in ("karaoke", "line") else "karaoke"
     save_config(cfg)
 
@@ -268,6 +272,7 @@ def create_batch_jobs(req: BatchRequest):
                 "watermark_enabled": cfg["watermark_enabled"],
                 "watermark_text": cfg["watermark_text"],
                 "prefer_album_audio": cfg["prefer_album_audio"],
+                "ai_align_enabled": cfg["ai_align_enabled"],
                 "lyric_style": cfg["lyric_style"],
             },
         )
@@ -282,6 +287,12 @@ def create_batch_jobs(req: BatchRequest):
 @app.get("/api/jobs")
 def list_jobs():
     return {"jobs": manager.list_jobs()}
+
+
+@app.post("/api/jobs/clear")
+def clear_jobs():
+    removed = manager.clear_finished_jobs()
+    return {"ok": True, "removed": removed}
 
 
 @app.post("/api/preview/prepare")
