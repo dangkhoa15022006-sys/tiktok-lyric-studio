@@ -71,6 +71,40 @@ def draw_icon_symbol(canvas: Image.Image) -> None:
     canvas.alpha_composite(sym)
 
 
+def create_wizard_small_bmp(canvas: Image.Image) -> Image.Image:
+    """Ảnh nhỏ góc trên phải Inno Setup (110x110, RGB 24-bit không nén)."""
+    w, h = 110, 110
+    bg = Image.new("RGBA", (w, h), (255, 255, 255, 255))
+    icon = canvas.resize((92, 92), Image.Resampling.LANCZOS)
+    bg.alpha_composite(icon, dest=((w - 92) // 2, (h - 92) // 2))
+    return bg.convert("RGB")
+
+
+def create_wizard_banner_bmp(canvas: Image.Image) -> Image.Image:
+    """Ảnh dọc bên trái trang Welcome/Finish của Inno Setup (164x314, RGB 24-bit không nén)."""
+    w, h = 164, 314
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    yn = yy / (h - 1.0)
+    xn = xx / (w - 1.0)
+
+    c_top = np.array([15.0, 18.0, 34.0])     # #0F1222
+    c_mid = np.array([49.0, 27.0, 88.0])     # #311B58
+    c_bot = np.array([168.0, 42.0, 98.0])    # #A82A62
+
+    m = yn < 0.6
+    u1 = (yn / 0.6)[..., None]
+    u2 = ((yn - 0.6) / 0.4)[..., None]
+    rgb = np.where(m[..., None], c_top * (1 - u1) + c_mid * u1, c_mid * (1 - u2) + c_bot * u2)
+
+    glow = np.exp(-(((xn - 0.5) ** 2) / 0.25 + ((yn - 0.30) ** 2) / 0.08))[..., None]
+    rgb = np.clip(rgb + glow * np.array([38.0, 24.0, 56.0]), 0, 255)
+
+    bg = Image.fromarray(rgb.astype(np.uint8), mode="RGB").convert("RGBA")
+    icon = canvas.resize((96, 96), Image.Resampling.LANCZOS)
+    bg.alpha_composite(icon, dest=((w - 96) // 2, 48))
+    return bg.convert("RGB")
+
+
 def main():
     bg = create_gradient_bg(SIZE).convert("RGBA")
     mask = create_squircle_mask(SIZE, margin=52, radius=235)
@@ -98,7 +132,10 @@ def main():
 
     ico_sizes = [(256, 256), (128, 128), (64, 64), (48, 48), (32, 32), (16, 16)]
     canvas.save(OUT_DIR / "app.ico", format="ICO", sizes=ico_sizes)
-    print("Generated assets/logo.png and assets/app.ico OK")
+
+    create_wizard_small_bmp(canvas).save(OUT_DIR / "wizard_small.bmp", format="BMP")
+    create_wizard_banner_bmp(canvas).save(OUT_DIR / "wizard_banner.bmp", format="BMP")
+    print("Generated assets/logo.png, assets/app.ico, wizard_small.bmp, wizard_banner.bmp OK")
 
 
 if __name__ == "__main__":
