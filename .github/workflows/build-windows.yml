@@ -1,4 +1,4 @@
-name: Build Windows App
+name: Build Windows Setup Installer
 
 on:
   push:
@@ -18,23 +18,41 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install dependencies
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install Python dependencies
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
-      - name: Generate logo & Build EXE
-        run: |
-          python assets/make_logo.py
-          python -m PyInstaller --noconfirm --clean TikTokLyricStudio.spec
+      - name: Generate logo & wizard assets
+        run: python assets/make_logo.py
 
-      - name: Zip artifact
+      - name: Prepare bundled runtime (FFmpeg, Node.js, WebView2)
+        run: python scripts/prepare_runtime.py
+
+      - name: Build EXE with PyInstaller
+        run: python -m PyInstaller --noconfirm --clean TikTokLyricStudio.spec
+
+      - name: Compile Inno Setup installer
         shell: pwsh
         run: |
-          Compress-Archive -Path "dist\TikTokLyricStudio\*" -DestinationPath "TikTokLyricStudio-Windows-x64.zip"
+          $ver = if ($env:GITHUB_REF_NAME -match '^v(.+)$') { $matches[1] } else { '1.1.0' }
+          $isccCandidates = @(
+            (Get-Command iscc -ErrorAction SilentlyContinue).Source,
+            "C:\Program Files (x86)\Inno Setup 6\ISCC.exe",
+            "C:\Program Files\Inno Setup 6\ISCC.exe",
+            "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe"
+          ) | Where-Object { $_ -and (Test-Path $_) }
+          $iscc = $isccCandidates | Select-Object -First 1
+          if (-not $iscc) { throw "ISCC.exe not found on runner" }
+          & $iscc "/DMyAppVersion=$ver" "installer\TikTokLyricStudio.iss"
 
-      - name: Upload build artifact
+      - name: Upload Setup installer artifact
         uses: actions/upload-artifact@v4
         with:
-          name: TikTokLyricStudio-Windows-x64
-          path: TikTokLyricStudio-Windows-x64.zip
+          name: TikTokLyricStudio-Setup-Windows-x64
+          path: dist/TikTokLyricStudio-Setup-*.exe
