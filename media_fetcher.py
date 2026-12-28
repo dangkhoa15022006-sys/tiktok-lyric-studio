@@ -29,12 +29,37 @@ class TrackAssets:
 
 _NOISE_PATTERNS = [
     r"\(\s*(official\s*)?(music\s*)?(video|m/v|mv|audio|lyric[s]?(\s*video)?|visualizer|hd|4k|hq|remaster(ed)?)\s*\)",
-    r"\[\s*(official\s*)?(music\s*)?(video|m/v|mv|audio|lyric[s]?(\s*video)?|visualizer|hd|4k|hq|remaster(ed)?)\s*\]",
-    r"\|\s*(official\s*)?(music\s*)?(video|m/v|mv|audio|lyric[s]?(\s*video)?|visualizer).*$",
+    r"\[\s*(official\s*)?(music\s*)?(video|m/v|mv|audio|lyric[s]?(\s*video)?|visualizer|hd|4k|hq|remaster(ed)?|performance|live[^\]]*)\s*\]",
+    r"\|\s*(official\s*)?(music\s*)?(video|m/v|mv|audio|lyric[s]?(\s*video)?|visualizer|atsh|anh\s*trai\s*say\s*hi|our\s*song.*|performance|live.*).*$",
     r"\s*-\s*(official\s*)?(music\s*)?(video|m/v|mv|audio|lyric[s]?(\s*video)?|visualizer).*$",
     r"\(\s*lyrics?\s*\)",
     r"\[\s*lyrics?\s*\]",
 ]
+
+_CLICKBAIT_ARTIST_RE = re.compile(
+    r"\s+(?:làm\s+[^,|]+\s*(?:khóc|rơi\s+nước\s+mắt|xúc\s+động)|gây\s+bão|bùng\s+nổ|tập\s*\d+|full\s*hd|vietsub).*$",
+    flags=re.IGNORECASE,
+)
+
+
+def _normalize_single_youtube_url(url: str) -> str:
+    """Loại bỏ tham số YouTube Radio Mix (&list=RD...&start_radio=1) khỏi link 1 bài hát."""
+    parsed = urlparse(url)
+    host = parsed.netloc.lower()
+    if "youtube.com" not in host:
+        return url
+    if "/watch" not in parsed.path.lower():
+        return url
+    qs = parse_qs(parsed.query)
+    vid = (qs.get("v") or [""])[0].strip()
+    if not vid:
+        return url
+    lst = (qs.get("list") or [""])[0].strip()
+    has_radio = "start_radio" in qs or lst.upper().startswith("RD")
+    if has_radio:
+        base_host = "music.youtube.com" if "music.youtube.com" in host else "www.youtube.com"
+        return f"https://{base_host}/watch?v={vid}"
+    return url
 
 
 def _normalize_spaces(text: str) -> str:
@@ -52,13 +77,14 @@ def _clean_title_artist(raw_title: str, uploader: str = "", meta_track: str = ""
     if title and artist:
         for pat in _NOISE_PATTERNS:
             title = re.sub(pat, "", title, flags=re.IGNORECASE).strip()
+        artist = _CLICKBAIT_ARTIST_RE.sub("", artist).strip()
         return _normalize_spaces(title), _normalize_spaces(artist)
 
     cleaned = (raw_title or "").strip()
     for pat in _NOISE_PATTERNS:
         cleaned = re.sub(pat, "", cleaned, flags=re.IGNORECASE).strip()
 
-    # Tách theo dạng "Artist - Title" hoặc "Title - Artist"
+    # Tách theo dạng "Artist - Title" hoặc "Title - Artist", hoặc nếu không có thì tách theo " | "
     sep_match = re.split(r"\s+[–—-]\s+", cleaned, maxsplit=1)
     if len(sep_match) == 2:
         left, right = sep_match[0].strip(), sep_match[1].strip()
@@ -84,11 +110,22 @@ def _clean_title_artist(raw_title: str, uploader: str = "", meta_track: str = ""
                 title, artist = left, right
             else:
                 artist, title = left, right
+    elif " | " in cleaned:
+        parts = [p.strip() for p in cleaned.split("|") if p.strip()]
+        if len(parts) >= 2:
+            title = parts[0]
+            artist = parts[1]
+        else:
+            title = parts[0] if parts else cleaned
+            artist = re.sub(r"\s*-\s*Topic$", "", (uploader or "").strip(), flags=re.IGNORECASE).strip()
     else:
         title = cleaned
         artist = re.sub(r"\s*-\s*Topic$", "", (uploader or "").strip(), flags=re.IGNORECASE).strip()
 
-    return (_normalize_spaces(title) or _normalize_spaces(raw_title) or "Chưa rõ tên"), _normalize_spaces(artist)
+    artist = _CLICKBAIT_ARTIST_RE.sub("", artist).strip()
+    title = _normalize_spaces(title).rstrip(",")
+    artist = _normalize_spaces(artist).rstrip(",")
+    return (title or _normalize_spaces(raw_title) or "Chưa rõ tên"), artist
 
 
 def _is_url(text: str) -> bool:
@@ -151,9 +188,10 @@ def expand_inputs(raw_lines: list[str]) -> list[dict]:
                     }
                 )
         elif _is_url(line):
-            if line not in seen:
-                seen.add(line)
-                results.append({"query": line, "title": "", "artist": "", "source_url": line})
+            norm_url = _normalize_single_youtube_url(line)
+            if norm_url not in seen:
+                seen.add(norm_url)
+                results.append({"query": norm_url, "title": "", "artist": "", "source_url": norm_url})
         else:
             key = f"search::{line.lower()}"
             if key not in seen:
@@ -268,6 +306,17 @@ def _norm_simple(text: str) -> str:
     return re.sub(r"\s+", " ", s).strip()
 
 
+def _user_explicitly_wants_variant(raw_title: str) -> bool:
+    """Chỉ giữ nguyên link khi người dùng chủ động chọn bản biến thể phối khí (cover/remix/lofi...)."""
+    tl = (raw_title or "").lower()
+    return bool(
+        re.search(
+            r"\b(cover|remix|lofi|lo-fi|acoustic|mặt mộc|karaoke|instrumental|sped\s*up|slowed|nightcore|piano|guitar|mashup|vinahouse)\b",
+            tl,
+        )
+    )
+
+
 def _find_album_audio_match(
     title: str,
     artist: str,
@@ -277,12 +326,16 @@ def _find_album_audio_match(
     """Tìm bản Album Audio chính chủ ('Provided to YouTube' / '- Topic') khớp sát lời LRCLIB."""
     clean_t = re.sub(r"\(.*?\)|\[.*?\]|\|.*$", " ", title or "").strip()
     clean_a = re.split(r"\s*(?:ft\.?|feat\.?|x|,|&|/)\s*", artist or "", flags=re.IGNORECASE)[0].strip()
-    search_q = f"{clean_t} {clean_a}".strip()
-    if not search_q:
+    if not clean_t:
         return None
 
     nt = _norm_simple(clean_t)
     na = _norm_simple(clean_a)
+    artist_tokens = {
+        tok
+        for tok in _norm_simple(re.sub(r"\b(ft|feat|va|and|with)\b", " ", artist or "", flags=re.IGNORECASE)).split()
+        if len(tok) >= 3
+    }
     bad_words = (
         "live", "concert", "remix", "cover", "mat moc", "acoustic", "instrumental",
         "karaoke", "sped up", "slowed", "lofi", "lo fi", "chill", "piano", "guitar",
@@ -293,10 +346,11 @@ def _find_album_audio_match(
     lrc_durs = target_lrc_durs or []
     orig_best_diff = min((abs(orig_duration - d) for d in lrc_durs), default=999.0) if (orig_duration > 0 and lrc_durs) else 999.0
 
-    search_queries = [
-        f'ytsearch5:{search_q} "Provided to YouTube"',
-        f"ytsearch5:{search_q} topic",
-    ]
+    search_queries: list[str] = []
+    if clean_a:
+        search_queries.append(f'ytsearch6:{clean_t} {clean_a} "Provided to YouTube"')
+    search_queries.append(f'ytsearch6:{clean_t} "Provided to YouTube"')
+    search_queries.append(f"ytsearch6:{clean_t} topic")
 
     ydl_opts = {
         "quiet": True,
@@ -324,13 +378,15 @@ def _find_album_audio_match(
                 continue
             et_raw = entry.get("track") or entry.get("title") or ""
             ea_raw = entry.get("artist") or entry.get("uploader") or ""
-            # Kiểm tra bad_words trên CẢ tên bài VÀ tên ca sĩ/kênh để không nhảy nhầm sang bản Lofi / H2O Lofi / Remix...
+            # Kiểm tra bad_words trên CẢ tên bài VÀ tên ca sĩ/kênh để không nhảy nhầm sang bản Lofi / Remix...
             combined_norm = _norm_simple(re.sub(r"[()\[\]|]", " ", f"{et_raw} {ea_raw}"))
             if any(bw in combined_norm and bw not in orig_full_norm for bw in bad_words):
                 continue
             et_norm = _norm_simple(et_raw)
             edur = float(entry.get("duration") or 0.0)
-            if orig_duration > 0 and edur > 0 and abs(edur - orig_duration) > 35:
+
+            # CHỈ giới hạn chênh lệch 40s với bản gốc khi KHÔNG có thời lượng LRCLIB chuẩn
+            if not lrc_durs and orig_duration > 0 and edur > 0 and abs(edur - orig_duration) > 40:
                 continue
 
             # Nếu có thời lượng LRCLIB chuẩn -> CHỈ chấp nhận bản khớp sát <= 2.5s VÀ tốt hơn hẳn bản gốc
@@ -349,9 +405,14 @@ def _find_album_audio_match(
                     score += 25.0
                 else:
                     continue
+            combined_tokens = set(combined_norm.split())
             ea_norm = _norm_simple(ea_raw)
             if na and ea_norm and (na in ea_norm or ea_norm in na):
                 score += 25.0
+            elif artist_tokens:
+                hits = len(artist_tokens & combined_tokens)
+                if hits > 0:
+                    score += min(25.0, 10.0 * hits)
             if lrc_durs and album_best_diff <= 2.5:
                 score += 30.0 - album_best_diff * 5.0
             elif orig_duration > 0 and edur > 0:
@@ -410,12 +471,12 @@ def download_track(
     )
     duration = float(info.get("duration") or 0.0)
 
-    # Tự động chuyển MV hoặc search thường sang bản Album Audio chính chủ (CHỈ KHI bản gốc lệch LRCLIB > 2.5s)
+    # Tự động chuyển MV, clip sân khấu TV Show hoặc search thường sang bản Album Audio chính chủ
+    # (CHỈ KHI người dùng không chủ động chọn cover/remix/lofi VÀ bản gốc lệch thời lượng LRCLIB > 2.5s)
     if prefer_album_audio and not _is_official_audio_track(info):
         raw_t = info.get("title") or item.get("title") or ""
         is_search = query.startswith("ytsearch")
-        should_check = _looks_like_mv(raw_t, info) or is_search
-        if should_check:
+        if not _user_explicitly_wants_variant(raw_t):
             from lyrics_fetcher import get_lrclib_synced_durations
 
             lrc_durs = get_lrclib_synced_durations(title, artist)
@@ -424,9 +485,9 @@ def download_track(
             if lrc_durs and orig_best_diff <= 2.5 and not is_search:
                 if progress_cb:
                     progress_cb(10, f"Link gốc đã khớp sẵn lời chuẩn ({duration:.0f}s) — giữ nguyên bản gốc.")
-            else:
+            elif (lrc_durs and orig_best_diff > 2.5) or _looks_like_mv(raw_t, info) or is_search:
                 if progress_cb:
-                    progress_cb(8, "Đang tìm bản Album Audio chuẩn để khớp lời 100%...")
+                    progress_cb(8, "Đang tìm bản Album Audio chuẩn để khớp lời...")
                 album_info = _find_album_audio_match(title, artist, duration, target_lrc_durs=lrc_durs)
                 if album_info and album_info.get("id") and album_info.get("id") != info.get("id"):
                     info = album_info
