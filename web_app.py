@@ -93,6 +93,8 @@ class BatchRequest(BaseModel):
 
 class PreviewPrepareRequest(BaseModel):
     query: str
+    prefer_album_audio: Optional[bool] = None
+    ai_align_enabled: Optional[bool] = None
 
 
 class PreviewRenderRequest(BaseModel):
@@ -102,6 +104,7 @@ class PreviewRenderRequest(BaseModel):
     watermark_enabled: Optional[bool] = False
     watermark_text: Optional[str] = ""
     lyrics_offset_sec: Optional[float] = 0.0
+    ai_align_enabled: Optional[bool] = True
     lyric_style: Optional[str] = "karaoke"
 
 
@@ -295,12 +298,46 @@ def clear_jobs():
     return {"ok": True, "removed": removed}
 
 
+@app.get("/api/preview/status")
+def preview_status():
+    return manager.get_preview_status()
+
+
+@app.get("/api/preview/audio/{track_id}")
+def preview_audio(track_id: str):
+    assets = manager.get_preview_assets(track_id)
+    if assets is None or not assets.audio_path.exists():
+        raise HTTPException(status_code=404, detail="Không tìm thấy file âm thanh xem trước.")
+    ext = assets.audio_path.suffix.lower()
+    mime_map = {
+        ".webm": "audio/webm",
+        ".m4a": "audio/mp4",
+        ".mp4": "audio/mp4",
+        ".mp3": "audio/mpeg",
+        ".opus": "audio/ogg",
+        ".ogg": "audio/ogg",
+    }
+    return FileResponse(assets.audio_path, media_type=mime_map.get(ext, "application/octet-stream"))
+
+
+@app.get("/api/preview/cover/{track_id}")
+def preview_cover(track_id: str):
+    assets = manager.get_preview_assets(track_id)
+    if assets is None or not assets.cover_path.exists():
+        raise HTTPException(status_code=404, detail="Không tìm thấy ảnh bìa xem trước.")
+    return FileResponse(assets.cover_path, media_type="image/jpeg")
+
+
 @app.post("/api/preview/prepare")
 def preview_prepare(req: PreviewPrepareRequest):
     if not (req.query or "").strip():
         raise HTTPException(status_code=400, detail="Vui lòng nhập tên bài hát hoặc link YouTube.")
     try:
-        return manager.prepare_manual_preview(req.query.strip())
+        return manager.prepare_manual_preview(
+            req.query.strip(),
+            prefer_album_audio=req.prefer_album_audio,
+            ai_align_enabled=req.ai_align_enabled,
+        )
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc))
 
@@ -317,6 +354,7 @@ def preview_render(req: PreviewRenderRequest):
                 "watermark_enabled": bool(req.watermark_enabled),
                 "watermark_text": (req.watermark_text or "").strip(),
                 "lyrics_offset_sec": float(req.lyrics_offset_sec or 0.0),
+                "ai_align_enabled": True if req.ai_align_enabled is None else bool(req.ai_align_enabled),
                 "lyric_style": req.lyric_style if req.lyric_style in ("karaoke", "line") else "karaoke",
             },
             custom_lrc=req.custom_lrc or "",
