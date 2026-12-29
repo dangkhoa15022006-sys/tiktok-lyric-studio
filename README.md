@@ -3,7 +3,10 @@
 Ứng dụng Windows tạo video lời bài hát chạy kiểu Apple Music / Aeri (**1080p • 60fps • GPU NVENC / CPU x264**) hoàn toàn tự động dưới nền.
 
 ## Video Demo
-[▶ Xem / Tải Video Demo gốc (1080p • 60fps • 49 MB)](https://github.com/dangkhoa15022006-sys/tiktok-lyric-studio/releases/download/v1.3.1/TikTokLyricStudio_Demo_v2_16x9.mp4)
+
+https://github.com/user-attachments/assets/c07d0393-aded-4e74-81ed-1c945ef47155
+
+> [Tải bản Demo gốc chất lượng cao (1080p • 60fps • 49 MB)](https://github.com/dangkhoa15022006-sys/tiktok-lyric-studio/releases/download/v1.3.1/TikTokLyricStudio_Demo_v2_16x9.mp4)
 
 ## Tính năng chính
 - **Tạo hàng loạt tự động:** Dán tên bài hát, link YouTube / YouTube Music (tự lọc bỏ `&list=RD...` Radio Mix) hoặc cả link Playlist.
