@@ -31,6 +31,28 @@ class LyricLine:
 
 _TS_RE = re.compile(r"\[(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?\]")
 _WORD_TS_RE = re.compile(r"<(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?>\s*([^<\r\n]*)")
+_CREDIT_LINE_RE = re.compile(
+    r"^\s*(?:"
+    r"(?:作曲|作词|作詞|编曲|編曲|制作人|製作人|混音|母带|母帶|演唱|和声|和聲|录音|錄音|监制|監製|词|詞|曲)\s*[:：]|"
+    r"(?:sáng\s*tác|nhạc\s*sĩ|lời\s*việt|trình\s*bày|hòa\s*âm|phối\s*khí|biên\s*tập|thu\s*âm|sản\s*xuất|ca\s*sĩ)\s*[:：]|"
+    r"(?:composer|lyricist|producer|arranger|mixed\s*by|mastered\s*by|written\s*by|performed\s*by|vocalist)\s*[:：]|"
+    r"[\[\(]\s*(?:instrumental|music|nhạc\s*dạo|giang\s*tấu|intro|outro)\s*[\]\)]|"
+    r"[♪♫♬♩\s.\-–—_~*•·…]+$"
+    r")",
+    flags=re.IGNORECASE,
+)
+
+
+def _is_credit_or_noise_line(text: str) -> bool:
+    t = (text or "").strip()
+    if not t:
+        return True
+    if _CREDIT_LINE_RE.match(t):
+        return True
+    # Chỉ còn ký tự đặc biệt, không có chữ cái hay số nào
+    if not any(ch.isalnum() for ch in t):
+        return True
+    return False
 
 
 def _ts_to_sec(mm: str, ss: str, frac: Optional[str]) -> float:
@@ -104,14 +126,15 @@ def parse_lrc(lrc_text: str, total_duration: float = 0.0) -> list[LyricLine]:
                 if wtxt:
                     word_items.append((wt, wtxt))
             plain = " ".join(x[1] for x in word_items).strip()
-            if plain:
+            if plain and not _is_credit_or_noise_line(plain):
                 for tm in ts_matches:
                     lt = _ts_to_sec(tm.group(1), tm.group(2), tm.group(3))
                     parsed.append((lt, plain, word_items))
         else:
-            for tm in ts_matches:
-                lt = _ts_to_sec(tm.group(1), tm.group(2), tm.group(3))
-                parsed.append((lt, body, []))
+            if not _is_credit_or_noise_line(body):
+                for tm in ts_matches:
+                    lt = _ts_to_sec(tm.group(1), tm.group(2), tm.group(3))
+                    parsed.append((lt, body, []))
 
     if not parsed:
         return []
@@ -478,6 +501,17 @@ def fetch_synced_lyrics(title: str, artist: str, duration_sec: float = 0.0) -> t
     return [], "", "", 0.0
 
 
+def fetch_plain_lyrics_only(title: str, artist: str, duration_sec: float = 0.0) -> tuple[str, str, float]:
+    """Lấy trực tiếp lời thô (plainLyrics) để chuyển sang AI Forced-Align khi LRC lệch nội dung."""
+    plain, plain_dur = _fetch_lrclib_plain(title, artist, duration_sec)
+    if plain:
+        return plain, "lrclib_plain", plain_dur
+    plain = _fetch_syncedlyrics_plain(title, artist)
+    if plain:
+        return plain, "syncedlyrics_plain", 0.0
+    return "", "", 0.0
+
+
 def fetch_lyrics_any(title: str, artist: str, duration_sec: float = 0.0) -> tuple[list[LyricLine], str, str, float, str]:
     """
     Ưu tiên lấy lời đồng bộ (LRCLIB -> syncedlyrics), nếu không có thì trả về plainLyrics
@@ -488,13 +522,9 @@ def fetch_lyrics_any(title: str, artist: str, duration_sec: float = 0.0) -> tupl
     if lines:
         return lines, raw, src, matched_dur, ""
 
-    plain, plain_dur = _fetch_lrclib_plain(title, artist, duration_sec)
+    plain, plain_src, plain_dur = fetch_plain_lyrics_only(title, artist, duration_sec)
     if plain:
-        return [], "", "lrclib_plain", plain_dur, plain
-
-    plain = _fetch_syncedlyrics_plain(title, artist)
-    if plain:
-        return [], "", "syncedlyrics_plain", 0.0, plain
+        return [], "", plain_src, plain_dur, plain
 
     return [], "", "", 0.0, ""
 

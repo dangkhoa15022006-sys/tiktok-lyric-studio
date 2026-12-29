@@ -344,8 +344,8 @@ def _compute_active_alpha(pr: PreRenderedLine, song_t: float, lyric_style: str =
         f_u16 = int(round(_ease_out_cubic(frac) * 256.0))
         return ((lit.astype(np.uint16) * f_u16 + dim.astype(np.uint16) * (256 - f_u16)) >> 8).astype(np.uint8)
 
-    # Karaoke word-sweep: từ đã có mốc AI/word-level dùng lead siêu nhỏ +0.04s, lời Standard LRC dùng +0.10s
-    sweep_t = (song_t + 0.04) if pr.line.has_word_ts else (song_t + 0.10)
+    # Karaoke word-sweep: từ đã có mốc AI Forced-Align/word-level dùng lead siêu nhỏ +0.02s, Standard LRC dùng +0.08s
+    sweep_t = (song_t + 0.02) if pr.line.has_word_ts else (song_t + 0.08)
     out = dim.copy()
     w = pr.box_w
     soft_px = 34.0
@@ -565,7 +565,7 @@ def render_lyric_clip(
                 active_idx = -1
                 if pr_lines:
                     for i, pr in enumerate(pr_lines):
-                        lead = 0.06 if pr.line.has_word_ts else 0.10
+                        lead = 0.03 if pr.line.has_word_ts else 0.08
                         if pr.line.start <= song_t + lead:
                             active_idx = i
                         else:

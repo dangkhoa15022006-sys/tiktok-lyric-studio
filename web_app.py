@@ -84,6 +84,7 @@ class BatchRequest(BaseModel):
     min_clip_sec: Optional[int] = 30
     max_clip_sec: Optional[int] = 45
     target_clip_sec: Optional[int] = 38
+    full_song: Optional[bool] = False
     watermark_enabled: Optional[bool] = False
     watermark_text: Optional[str] = ""
     prefer_album_audio: Optional[bool] = True
@@ -128,6 +129,7 @@ class ConfigUpdateRequest(BaseModel):
     min_clip_sec: Optional[int] = None
     max_clip_sec: Optional[int] = None
     target_clip_sec: Optional[int] = None
+    full_song: Optional[bool] = None
     watermark_enabled: Optional[bool] = None
     watermark_text: Optional[str] = None
     fade_sec: Optional[float] = None
@@ -231,6 +233,7 @@ def get_config():
         "prefer_album_audio": cfg.get("prefer_album_audio", True),
         "ai_align_enabled": cfg.get("ai_align_enabled", True),
         "lyric_style": cfg.get("lyric_style", "karaoke"),
+        "full_song": bool(cfg.get("full_song", False)),
     }
 
 
@@ -255,8 +258,9 @@ def create_batch_jobs(req: BatchRequest):
     cfg = load_config()
     cfg["clip_count"] = max(1, min(5, int(req.clip_count or 3)))
     cfg["min_clip_sec"] = max(15, min(60, int(req.min_clip_sec or 30)))
-    cfg["max_clip_sec"] = max(cfg["min_clip_sec"] + 5, min(90, int(req.max_clip_sec or 45)))
+    cfg["max_clip_sec"] = max(cfg["min_clip_sec"] + 5, min(180, int(req.max_clip_sec or 45)))
     cfg["target_clip_sec"] = max(cfg["min_clip_sec"], min(cfg["max_clip_sec"], int(req.target_clip_sec or 38)))
+    cfg["full_song"] = bool(req.full_song)
     cfg["watermark_enabled"] = bool(req.watermark_enabled)
     cfg["watermark_text"] = (req.watermark_text or "").strip()
     cfg["prefer_album_audio"] = True if req.prefer_album_audio is None else bool(req.prefer_album_audio)
@@ -272,6 +276,7 @@ def create_batch_jobs(req: BatchRequest):
                 "min_clip_sec": cfg["min_clip_sec"],
                 "max_clip_sec": cfg["max_clip_sec"],
                 "target_clip_sec": cfg["target_clip_sec"],
+                "full_song": cfg["full_song"],
                 "watermark_enabled": cfg["watermark_enabled"],
                 "watermark_text": cfg["watermark_text"],
                 "prefer_album_audio": cfg["prefer_album_audio"],

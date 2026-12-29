@@ -26,6 +26,7 @@ from lyrics_fetcher import (
     LyricWord,
     estimate_lyrics_offset,
     fetch_lyrics_any,
+    fetch_plain_lyrics_only,
     find_lyric_highlights,
     parse_lrc,
     shift_lyrics,
@@ -143,13 +144,13 @@ def _resolve_and_align_lyrics(
             auto_offset = float(info.get("global_offset", 0.0) or 0.0)
             match_ratio = float(info.get("matched_word_ratio", 1.0))
             if (
-                info.get("mode") in ("ai_synced", "ai_offset_only")
+                info.get("mode") in ("ai_forced", "ai_synced", "ai_offset_only")
                 and match_ratio < 0.22
                 and lrc_src in ("lrclib", "syncedlyrics")
             ):
-                # Lời tải về không khớp nội dung bài đang hát -> thử plainLyrics cùng tên bài
-                _, _, p_src, _, p_text = fetch_lyrics_any(assets.title, assets.artist, assets.duration_sec)
-                if p_text and p_src.endswith("_plain"):
+                # Lời tải về không khớp nội dung bài đang hát -> chuyển sang plainLyrics cùng tên bài
+                p_text, p_src, _p_dur = fetch_plain_lyrics_only(assets.title, assets.artist, assets.duration_sec)
+                if p_text and p_src:
                     plain_lyrics = p_text
                     lrc_src = p_src
                     lines = []
@@ -225,7 +226,7 @@ def run_song_headless(
     """Chạy trọn gói 1 bài hát hoàn toàn ngầm (không cần Aeri, không cần OBS)."""
     opts = options or {}
     merged_cfg = dict(cfg)
-    for k in ("clip_count", "min_clip_sec", "max_clip_sec", "target_clip_sec", "fade_sec", "nvenc_cq", "use_nvenc", "headless_fps", "lyric_style"):
+    for k in ("clip_count", "min_clip_sec", "max_clip_sec", "target_clip_sec", "fade_sec", "nvenc_cq", "use_nvenc", "headless_fps", "lyric_style", "full_song"):
         if k in opts and opts[k] is not None:
             merged_cfg[k] = opts[k]
 
@@ -233,6 +234,7 @@ def run_song_headless(
     wm_text = str(opts.get("watermark_text", merged_cfg.get("watermark_text", ""))).strip() if wm_enabled else ""
     prefer_album = bool(opts.get("prefer_album_audio", merged_cfg.get("prefer_album_audio", True)))
     ai_align_enabled = bool(opts.get("ai_align_enabled", merged_cfg.get("ai_align_enabled", True)))
+    full_song = bool(opts.get("full_song", merged_cfg.get("full_song", False)))
     manual_offset = float(opts.get("lyrics_offset_sec", 0.0) or 0.0)
 
     cache_dir = Path(merged_cfg.get("cache_dir") or str(get_default_cache_dir()))
@@ -280,9 +282,21 @@ def run_song_headless(
             "Hãy thử bật 'AI căn khớp lời' hoặc dán file LRC ở tab 'Chọn Đoạn Thủ Công'."
         )
 
-    # 3. Chọn các đoạn highlight 30-45s khớp chuẩn câu hát
+    # 3. Chọn các đoạn highlight hoặc chế độ Full bài hát (00:00 -> hết)
     if custom_segments:
         segments = custom_segments
+    elif full_song:
+        if progress_cb:
+            progress_cb(42, "Chuẩn bị render Full bài hát...")
+        segments = [
+            {
+                "start": 0.0,
+                "end": round(assets.duration_sec, 2),
+                "score": 1.0,
+                "full_song": True,
+                "preview_lyrics": " / ".join(ln.text for ln in lines[:3]),
+            }
+        ]
     else:
         if progress_cb:
             progress_cb(42, "Đang phân tích điệp khúc & lời hay nhất...")
@@ -303,15 +317,17 @@ def run_song_headless(
         e = min(assets.duration_sec if assets.duration_sec > 0 else float(seg["end"]), float(seg["end"]))
         if e - s < 1.0:
             continue
-        out_name = f"clip_{idx}_highlight.mp4"
+        is_full_seg = bool(seg.get("full_song")) or (full_song and n_seg == 1)
+        out_name = "full_song_lyric.mp4" if is_full_seg else f"clip_{idx}_highlight.mp4"
         out_path = out_dir / out_name
 
         base_pct = 45.0 + 52.0 * ((idx - 1) / n_seg)
         span_pct = 52.0 / n_seg
 
-        def _rc_cb(clip_pct: float, _idx=idx, _bp=base_pct, _sp=span_pct):
+        def _rc_cb(clip_pct: float, _idx=idx, _bp=base_pct, _sp=span_pct, _full=is_full_seg):
             if progress_cb:
-                progress_cb(_bp + _sp * (clip_pct / 100.0), f"Đang render Clip {_idx}/{n_seg} ({int(clip_pct)}%)...")
+                label = f"Đang render Full bài ({int(clip_pct)}%)..." if _full else f"Đang render Clip {_idx}/{n_seg} ({int(clip_pct)}%)..."
+                progress_cb(_bp + _sp * (clip_pct / 100.0), label)
 
         ok = render_lyric_clip(
             audio_path=assets.audio_path,
@@ -592,6 +608,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Chạy ngầm render video lyric TikTok (không cần Aeri/OBS).")
     parser.add_argument("--song", type=str, required=True, help="Tên bài hát hoặc link YouTube/YouTube Music")
     parser.add_argument("--clips", type=int, default=None, help="Số clip cần xuất (1-3)")
+    parser.add_argument("--full", action="store_true", help="Quay trọn bài hát (00:00 -> hết bài)")
     parser.add_argument("--watermark", type=str, default="", help="Chữ ký kênh TikTok (bỏ trống = không gắn)")
     args = parser.parse_args()
 
@@ -602,7 +619,9 @@ def main() -> int:
         return 1
 
     opts: dict = {}
-    if args.clips is not None:
+    if args.full:
+        opts["full_song"] = True
+    elif args.clips is not None:
         opts["clip_count"] = max(1, min(5, args.clips))
     if args.watermark.strip():
         opts["watermark_enabled"] = True
